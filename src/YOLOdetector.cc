@@ -96,10 +96,26 @@ bool YOLOdetector::LoadModel(const std::string &modelPath)
         mBlob.release();
     }
 
-    // Request only the decoded output [1, N, 85] when the model has one: the three raw heads are not used then,
-    // and copying them back from the GPU costs ~1.5 ms per frame (tools/yolo_bench, 25 Nov). Same detections.
-    mvOutNames = net.getUnconnectedOutLayersNames();
+    // TensorRT first: when its engine works, OpenCV DNN is not run at all (YOLO11/YOLOE-seg graphs fail in
+    // OpenCV 4.8's layer fusion, and an unused OpenCV CUDA network would only take GPU memory).
+    if(mbTrt)
     {
+        std::vector<cv::Mat> warm;
+        for(int i = 0; i < 10; i++)
+            if(!mTrt.InferAll(blob, warm)) { mbTrt = false; std::cout << "[YOLO] TensorRT warm-up failed -> OpenCV DNN" << std::endl; break; }
+    }
+    if(mbTrt)
+    {
+        mbCvOk = false;
+        std::cout << "[YOLO] network runs in TensorRT only (OpenCV DNN not initialised)" << std::endl;
+        return true;
+    }
+
+    // OpenCV DNN. Request only the decoded output [1, N, 85] when the model has one: the three raw heads are not
+    // used then, and copying them back from the GPU costs ~1.5 ms per frame (tools/yolo_bench, 25 Nov).
+    // If layer fusion fails (seen with YOLO11/YOLOE-seg on OpenCV 4.8), try once more without fusion.
+    auto tryOpenCv = [&]() {
+        mvOutNames = net.getUnconnectedOutLayersNames();
         net.setInput(blob);
         std::vector<cv::Mat> first;
         net.forward(first, mvOutNames);
@@ -109,18 +125,24 @@ bool YOLOdetector::LoadModel(const std::string &modelPath)
                 mvOutNames = {mvOutNames[i]};
                 break;
             }
-    }
-    for(int i = 0; i < 5; i++)   // several passes: CUDA/cuDNN initialisation and kernel selection
+        for(int i = 0; i < 5; i++)   // several passes: CUDA/cuDNN initialisation and kernel selection
+        {
+            net.setInput(blob);
+            std::vector<cv::Mat> warm;
+            net.forward(warm, mvOutNames);
+        }
+    };
+    try { tryOpenCv(); mbCvOk = true; }
+    catch(const cv::Exception& e)
     {
-        net.setInput(blob);
-        std::vector<cv::Mat> warm;
-        net.forward(warm, mvOutNames);
-    }
-    if(mbTrt)
-    {
-        std::vector<cv::Mat> warm;
-        for(int i = 0; i < 10; i++)
-            if(!mTrt.InferAll(blob, warm)) { mbTrt = false; std::cout << "[YOLO] TensorRT warm-up failed -> OpenCV DNN" << std::endl; break; }
+        std::cout << "[YOLO] OpenCV DNN failed (" << e.err << "); retrying without layer fusion" << std::endl;
+        try { net.enableFusion(false); tryOpenCv(); mbCvOk = true; }
+        catch(const cv::Exception& e2)
+        {
+            std::cerr << "[YOLO] OpenCV DNN cannot run this model (" << e2.err << ") and no TensorRT engine is"
+                         " loaded: set DSLAM_YOLO_TRT (scripts/trt/README.md)" << std::endl;
+            return false;
+        }
     }
 
     return true;
@@ -194,6 +216,13 @@ cv::Mat YOLOdetector::Infer(const cv::Mat &image)
     }
     if(!trtDone)
     {
+        if(!mbCvOk)   // TensorRT failed on this frame and OpenCV was never initialised: no detections
+        {
+            mConfidenceMap = confMap;
+            mnLastDetections = 0;
+            mvLastBoxes.clear();
+            return cv::Mat(image.rows, image.cols, CV_8UC1, cv::Scalar(255));
+        }
         net.setInput(blob);
         net.forward(outs, mvOutNames);
     }

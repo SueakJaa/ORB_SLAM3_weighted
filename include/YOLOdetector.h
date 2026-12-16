@@ -31,6 +31,7 @@ private:
     cv::Size mBlobImgSize;
     int mBlobPx = -1, mBlobPy = -1;
     bool mbFastBlobOk = false;   // set by the check in LoadModel
+    bool mbCvOk = false;         // OpenCV DNN network initialised (not when TensorRT runs the network)
     cv::Mat mLut;                // 1x256 float: blobFromImage's value for each 8-bit level
     bool FastBlob(const cv::Mat& image, int px, int py);
     // YOLO11-seg / YOLOE-seg output: pred [1, 4+nc+32, N] (boxes in 640 letterbox pixels, class scores already
