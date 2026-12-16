@@ -27,7 +27,7 @@ TUM = ["freiburg3_walking_xyz", "freiburg3_walking_static", "freiburg3_walking_h
        "freiburg2_desk_with_person", "freiburg1_room", "freiburg1_desk", "freiburg1_desk2", "freiburg1_360"]
 BONN = ["bonn_balloon", "bonn_balloon2", "bonn_crowd", "bonn_crowd2", "bonn_person_tracking", "bonn_person_tracking2",
         "bonn_moving_nonobstructing_box", "bonn_moving_obstructing_box", "bonn_synchronous", "bonn_static"]
-LABELS = {"A0_orbslam3": "ORB-SLAM3", "GEOK2Z_MF_PAR_TRT": "GEOK2Z_MF real-time"}
+LABELS = {"A0_orbslam3": "ORB-SLAM3", "GEOK2Z_MF_PAR_TRT": "Old (YOLOv5n + switch)", "YE26_SW": "YOLOE-26S + switch"}
 VARIANTS = [("A0_orbslam3", "ORB-SLAM3"), ("GEOK2_G10", "GEOK2_G10"), ("GEOK2_MF", "GEOK2_MF"),
             ("GEOK2Z_MF", "GEOK2Z_MF")]
 TEST = ("GEOK2Z_MF", "GEOK2_MF")   # p = TEST[0] vs TEST[1]
@@ -103,14 +103,23 @@ def main():
     ap.add_argument("--tum-runs", type=int, default=10)
     ap.add_argument("--bonn-runs", type=int, default=5)
     ap.add_argument("--variants", nargs="+", default=None,
-                    help="variant names in column order (default: ORB-SLAM3, GEOK2_G10, GEOK2_MF, GEOK2Z_MF)")
+                    help="variant names in column order (default: ORB-SLAM3, GEOK2_G10, GEOK2_MF, GEOK2Z_MF); "
+                         "EXP:VARIANT takes the variant from that experiment for both datasets (e.g. stage1_tum:YE26_SW)")
+    ap.add_argument("--tum-only", action="store_true", help="only the TUM block")
     ap.add_argument("--test", nargs=2, default=None, metavar=("A", "B"),
                     help="Mann-Whitney of A against B (default: GEOK2Z_MF GEOK2_MF)")
     ap.add_argument("--out", default="combined_table.md")
     a = ap.parse_args()
     global VARIANTS, TEST
     if a.variants:
-        VARIANTS = [(v, LABELS.get(v, v)) for v in a.variants]
+        VARIANTS = []
+        for v in a.variants:
+            if ":" in v:
+                exp, var = v.split(":", 1)
+                TUM_SRC[var] = exp
+                BONN_SRC[var] = exp
+                v = var
+            VARIANTS.append((v, LABELS.get(v, v)))
     if a.test:
         TEST = tuple(a.test)
     missing = [v for v in [x for x, _ in VARIANTS] + list(TEST) if v not in TUM_SRC]
@@ -119,11 +128,15 @@ def main():
     if TEST[0] not in [v for v, _ in VARIANTS] or TEST[1] not in [v for v, _ in VARIANTS]:
         sys.exit("both --test variants must be among --variants")
     used = [v for v, _ in VARIANTS]
-    data = {e: load(a.root, e) for e in {TUM_SRC[v] for v in used} | {BONN_SRC[v] for v in used}}
+    exps = {TUM_SRC[v] for v in used} | (set() if a.tum_only else {BONN_SRC[v] for v in used})
+    data = {e: load(a.root, e) for e in exps}
     out = ["ATE = median over runs of ATE RMSE [m]; fail = runs with ATE > 0.1 m or crashed; "
            f"track% = mean share of frames with a pose. p = Mann-Whitney U, {TEST[0]} vs {TEST[1]}.", ""]
     l1, w1 = block("TUM RGB-D", TUM, TUM_SRC, a.tum_runs, data)
-    l2, w2 = block("Bonn RGB-D Dynamic", BONN, BONN_SRC, a.bonn_runs, data)
+    if a.tum_only:
+        l2, w2 = [], []
+    else:
+        l2, w2 = block("Bonn RGB-D Dynamic", BONN, BONN_SRC, a.bonn_runs, data)
     out += l1 + [""] + l2
     if w1 + w2:
         out += ["", "Missing runs: " + "; ".join(w1 + w2)]
