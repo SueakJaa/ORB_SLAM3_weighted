@@ -23,6 +23,12 @@ VARIANTS = [
     ("11m, person", "yoloe-11m-seg.pt", ["person"]),
     ("26s, person", "yoloe-26s-seg.pt", ["person"]),
 ]
+VARIANTS_26 = [
+    ("26s, person", "yoloe-26s-seg.pt", ["person"]),
+    ("26s, person synonyms", "yoloe-26s-seg.pt", ["person", "people", "man", "woman", "pedestrian"]),
+    ("26s, person + objects", "yoloe-26s-seg.pt", ["person", "box", "balloon", "chair", "bag"]),
+    ("26m, person", "yoloe-26m-seg.pt", ["person"]),
+]
 THRESH = [0.1, 0.25, 0.4]
 
 
@@ -31,7 +37,10 @@ def main():
     ap.add_argument("--seqs", nargs="+", required=True)
     ap.add_argument("--every", type=int, default=25)
     ap.add_argument("--only", nargs="*", default=None, help="variant numbers to run (1-based)")
+    ap.add_argument("--set", choices=["first", "26"], default="first",
+                    help="first = the 5 variants of the first comparison; 26 = YOLOE-26 variants")
     a = ap.parse_args()
+    variants = VARIANTS_26 if a.set == "26" else VARIANTS
     os.chdir(os.path.expanduser("~/yoloe_models"))   # weights and text encoders are cached here
 
     frames = []
@@ -40,7 +49,7 @@ def main():
         frames += [(os.path.basename(s.rstrip("/")), f) for f in fs[::a.every]]
     print(f"{len(frames)} frames\n")
     print(f"{'variant':24s} {'sequence':40s} " + " ".join(f"frames>={t:<4}" for t in THRESH) + "  best score (median)  ms/frame")
-    for k, (label, weights, names) in enumerate(VARIANTS, 1):
+    for k, (label, weights, names) in enumerate(variants, 1):
         if a.only and str(k) not in a.only:
             continue
         try:
@@ -64,7 +73,8 @@ def main():
             counts = " ".join(f"{sum(b >= t for b in bests):>3}/{len(bests):<6}" for t in THRESH)
             med = sorted(bests)[len(bests) // 2]
             print(f"{label:24s} {seq:40s} {counts}  {med:18.2f}  {ms:8.0f}")
-    print("\nms/frame is PyTorch on this machine (CPU or GPU, whichever torch uses), not the TensorRT speed.")
+    print("\nfr1_* sequences (room, desk, desk2, 360) have no people: any frame counted there is a false detection.")
+    print("ms/frame is PyTorch on this machine (CPU or GPU, whichever torch uses), not the TensorRT speed.")
 
 
 if __name__ == "__main__":

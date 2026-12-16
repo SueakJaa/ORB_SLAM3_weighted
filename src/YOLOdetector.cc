@@ -236,7 +236,8 @@ cv::Mat YOLOdetector::Infer(const cv::Mat &image)
         const cv::Mat* protos = nullptr;
         for(const cv::Mat& o : outs)
         {
-            if(o.dims == 3 && o.size[1] >= 4 + 1 + 32 && o.size[2] > o.size[1]) pred = &o;
+            if(o.dims == 3 && o.size[1] >= 4 + 1 + 32 && o.size[2] > o.size[1]) pred = &o;   // YOLO11/YOLOE-11: [1, 4+nc+32, 8400]
+            if(o.dims == 3 && o.size[2] == 6 + 32 && o.size[1] > o.size[2]) pred = &o;      // YOLO26/YOLOE-26 end-to-end: [1, 300, 6+32]
             if(o.dims == 4 && o.size[1] == 32) protos = &o;
         }
         if(pred && protos)
@@ -244,8 +245,10 @@ cv::Mat YOLOdetector::Infer(const cv::Mat &image)
             static bool reportedSeg = false;
             if(!reportedSeg)
             {
+                const bool e2e = pred->size[2] == 38 && pred->size[1] > pred->size[2];
                 std::cout << "[YOLO] outputs: [" << pred->size << "] [" << protos->size << "] -> segmentation model, "
-                          << (pred->size[1] - 36) << " classes (all treated as possibly dynamic), "
+                          << (e2e ? std::string("end-to-end (boxes already de-duplicated in the network)")
+                                  : std::to_string(pred->size[1] - 36) + " classes") << ", all classes treated as possibly dynamic, "
                           << (ORB_SLAM3::DynamicConfig::Get().yoloSegMask ? "instance masks" : "shrunk boxes") << std::endl;
                 reportedSeg = true;
             }
@@ -500,12 +503,20 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
                                 float scale, float padX, float padY, cv::Mat& confMap)
 {
     const ORB_SLAM3::DynamicConfig& cfg = ORB_SLAM3::DynamicConfig::Get();
-    const int C = pred.size[1], N = pred.size[2];
-    const int nc = C - 4 - 32;
+    // Two layouts:
+    //  (a) YOLO11/YOLOE-11: [1, C, N], C = 4 + nc + 32, column i = one candidate (cx, cy, w, h, scores, coeffs)
+    //  (b) YOLO26/YOLOE-26 end-to-end: [1, K, 38], row k = one final detection (x1, y1, x2, y2, score, class,
+    //      32 coeffs); the network already removed duplicates, so no NMS
+    const bool e2e = pred.size[2] == 38 && pred.size[1] > pred.size[2];
+    const int C = e2e ? 38 : pred.size[1];
+    const int N = e2e ? pred.size[1] : pred.size[2];
+    const int nc = e2e ? 1 : C - 4 - 32;
+    const int coef0 = e2e ? 6 : 4 + nc;   // row/column of the first mask coefficient
     const int ph = protos.size[2], pw = protos.size[3];
     const cv::Mat predC = pred.isContinuous() ? pred : pred.clone();
     const float* P = predC.ptr<float>();
-    auto at = [&](int row, int i) { return P[static_cast<size_t>(row) * N + i]; };
+    // value 'row' of candidate i, in either layout
+    auto at = [&](int row, int i) { return e2e ? P[static_cast<size_t>(i) * 38 + row] : P[static_cast<size_t>(row) * N + i]; };
 
     // 1. candidates above the threshold, then NMS (masks are computed only for the kept ones)
     std::vector<cv::Rect> boxes;     // network (640) pixels
@@ -516,10 +527,15 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
     {
         float best = 0.0f;
         int bestC = 0;
-        for(int c = 0; c < nc; c++)
-            if(at(4 + c, i) > best) { best = at(4 + c, i); bestC = c; }
+        if(e2e) { best = at(4, i); bestC = static_cast<int>(at(5, i)); }
+        else
+            for(int c = 0; c < nc; c++)
+                if(at(4 + c, i) > best) { best = at(4 + c, i); bestC = c; }
         if(best < cfg.yoloConf) continue;
-        const float cx = at(0, i), cy = at(1, i), w = at(2, i), h = at(3, i);
+        const float cx = e2e ? 0.5f * (at(0, i) + at(2, i)) : at(0, i);
+        const float cy = e2e ? 0.5f * (at(1, i) + at(3, i)) : at(1, i);
+        const float w  = e2e ? at(2, i) - at(0, i) : at(2, i);
+        const float h  = e2e ? at(3, i) - at(1, i) : at(3, i);
         boxes.emplace_back(static_cast<int>(cx - w / 2), static_cast<int>(cy - h / 2),
                            static_cast<int>(w), static_cast<int>(h));
         scores.push_back(best);
@@ -527,7 +543,9 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
         nmsBoxes.push_back(boxes.back() + cv::Point(4096 * bestC, 4096 * bestC));
     }
     std::vector<int> keep;
-    if(!boxes.empty())
+    if(e2e)
+        for(size_t j = 0; j < boxes.size(); j++) keep.push_back(static_cast<int>(j));
+    else if(!boxes.empty())
         cv::dnn::NMSBoxes(nmsBoxes, scores, cfg.yoloConf, cfg.yoloNmsIou, keep);
 
     mnLastDetections = 0;
@@ -592,7 +610,7 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
     cv::Mat Cm(static_cast<int>(keep.size()), 32, CV_32F);
     for(size_t j = 0; j < keep.size(); j++)
         for(int m = 0; m < 32; m++)
-            Cm.at<float>(static_cast<int>(j), m) = at(4 + nc + m, anchor[keep[j]]);
+            Cm.at<float>(static_cast<int>(j), m) = at(coef0 + m, anchor[keep[j]]);
     const cv::Mat logits = Cm * Pm;   // > 0  <=>  sigmoid > 0.5
 
     const float ratioX = 640.0f / pw, ratioY = 640.0f / ph;
