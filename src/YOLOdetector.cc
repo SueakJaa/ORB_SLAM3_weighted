@@ -648,6 +648,17 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
     mask.setTo(0, dynImg > 127);
     cv::max(confMap, confImg, confMap);
 
-    cv::dilate(mask, mask, cv::Mat(), cv::Point(-1, -1), 1);
+    // The mask is 0 on dynamic pixels. DSLAM_YOLO_SEG_DILATE = 1 keeps the step of the YOLOv5 path (a 3x3 dilate
+    // of the mask, which trims the dynamic region by 1 px); d > 1 WIDENS the dynamic region by d px (erode)
+    // so blurred edges, arms and shadows next to the person count as part of it.
+    const int d = cfg.yoloSegDilate;
+    if(d == 1)
+        cv::dilate(mask, mask, cv::Mat(), cv::Point(-1, -1), 1);
+    else if(d > 1)
+    {
+        cv::erode(mask, mask, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2 * d + 1, 2 * d + 1)));
+        cv::Mat k = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2 * d + 1, 2 * d + 1));
+        cv::dilate(confMap, confMap, k);   // the widened pixels get the object's score too
+    }
     return mask;
 }
