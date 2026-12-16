@@ -42,16 +42,15 @@ struct TrtEngine::Impl
     cudaStream_t stream = nullptr;
     std::vector<void*> deviceBuffers;   // one per I/O tensor
     void* dIn = nullptr;
-    void* dOut = nullptr;
-    size_t inBytes = 0, outBytes = 0;
-    int outRows = 0;
-    float* hOut = nullptr;              // pinned host memory for the decoded output
+    size_t inBytes = 0;
+    struct Out { void* d; float* h; size_t bytes; std::vector<int> shape; };
+    std::vector<Out> outs;              // outputs copied back each frame (raw 5-D YOLOv5 heads stay on the GPU)
     bool ok = false;
 
     ~Impl()
     {
         for(void* b : deviceBuffers) if(b) cudaFree(b);
-        if(hOut) cudaFreeHost(hOut);
+        for(Out& o : outs) if(o.h) cudaFreeHost(o.h);
         if(stream) cudaStreamDestroy(stream);
         delete context;
         delete engine;
@@ -106,29 +105,40 @@ bool TrtEngine::Load(const std::string& enginePath)
             p->dIn = p->deviceBuffers[i];
             p->inBytes = bytes;
         }
-        else if(d.nbDims == 3 && d.d[2] == 85)   // the decoded output; the three raw heads are left on the GPU
+        else if(d.nbDims != 5)   // YOLOv5: the decoded [1,N,85]; YOLO11/YOLOE-seg: [1,C,N] + protos [1,32,h,w]
         {
-            p->dOut = p->deviceBuffers[i];
-            p->outBytes = bytes;
-            p->outRows = d.d[1];
+            Impl::Out o{p->deviceBuffers[i], nullptr, bytes, {}};
+            for(int k = 0; k < d.nbDims; k++) o.shape.push_back(d.d[k]);
+            if(!cudaOk(cudaMallocHost(reinterpret_cast<void**>(&o.h), bytes), "cudaMallocHost")) return false;
+            p->outs.push_back(o);
         }
     }
-    if(!p->dIn || !p->dOut) { std::cerr << "[TensorRT] no 1x3x640x640 input or [1,N,85] output" << std::endl; return false; }
-    if(!cudaOk(cudaMallocHost(reinterpret_cast<void**>(&p->hOut), p->outBytes), "cudaMallocHost")) return false;
+    if(!p->dIn || p->outs.empty()) { std::cerr << "[TensorRT] no 1x3x640x640 input or no usable output" << std::endl; return false; }
     p->ok = true;
+    return true;
+}
+
+bool TrtEngine::InferAll(const cv::Mat& blob, std::vector<cv::Mat>& outs)
+{
+    if(!p->ok || !blob.isContinuous() || blob.total() * blob.elemSize() != p->inBytes) return false;
+    if(!cudaOk(cudaMemcpyAsync(p->dIn, blob.ptr(), p->inBytes, cudaMemcpyHostToDevice, p->stream), "copy in")) return false;
+    if(!p->context->enqueueV3(p->stream)) { std::cerr << "[TensorRT] enqueueV3 failed" << std::endl; return false; }
+    for(Impl::Out& o : p->outs)
+        if(!cudaOk(cudaMemcpyAsync(o.h, o.d, o.bytes, cudaMemcpyDeviceToHost, p->stream), "copy out")) return false;
+    if(!cudaOk(cudaStreamSynchronize(p->stream), "sync")) return false;
+    outs.clear();
+    for(Impl::Out& o : p->outs)   // headers on pinned memory, no copy; valid until the next call
+        outs.emplace_back(static_cast<int>(o.shape.size()), o.shape.data(), CV_32F, o.h);
     return true;
 }
 
 bool TrtEngine::Infer(const cv::Mat& blob, cv::Mat& decoded)
 {
-    if(!p->ok || !blob.isContinuous() || blob.total() * blob.elemSize() != p->inBytes) return false;
-    if(!cudaOk(cudaMemcpyAsync(p->dIn, blob.ptr(), p->inBytes, cudaMemcpyHostToDevice, p->stream), "copy in")) return false;
-    if(!p->context->enqueueV3(p->stream)) { std::cerr << "[TensorRT] enqueueV3 failed" << std::endl; return false; }
-    if(!cudaOk(cudaMemcpyAsync(p->hOut, p->dOut, p->outBytes, cudaMemcpyDeviceToHost, p->stream), "copy out")) return false;
-    if(!cudaOk(cudaStreamSynchronize(p->stream), "sync")) return false;
-    const int sz[3] = {1, p->outRows, 85};
-    decoded = cv::Mat(3, sz, CV_32F, p->hOut);   // header on pinned memory, no copy
-    return true;
+    std::vector<cv::Mat> outs;
+    if(!InferAll(blob, outs)) return false;
+    for(const cv::Mat& o : outs)
+        if(o.dims == 3) { decoded = o; return true; }
+    return false;
 }
 
 #else   // built without TensorRT
@@ -144,5 +154,6 @@ bool TrtEngine::Load(const std::string&)
     return false;
 }
 bool TrtEngine::Infer(const cv::Mat&, cv::Mat&) { return false; }
+bool TrtEngine::InferAll(const cv::Mat&, std::vector<cv::Mat>&) { return false; }
 
 #endif

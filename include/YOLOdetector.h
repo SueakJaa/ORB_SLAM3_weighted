@@ -33,4 +33,9 @@ private:
     bool mbFastBlobOk = false;   // set by the check in LoadModel
     cv::Mat mLut;                // 1x256 float: blobFromImage's value for each 8-bit level
     bool FastBlob(const cv::Mat& image, int px, int py);
+    // YOLO11-seg / YOLOE-seg output: pred [1, 4+nc+32, N] (boxes in 640 letterbox pixels, class scores already
+    // sigmoid, 32 mask coefficients) + protos [1, 32, ph, pw]. Fills mvLastBoxes / mnLastDetections like the
+    // YOLOv5 path and returns the mask (255 static, 0 dynamic); confMap gets each object's score on its pixels.
+    cv::Mat DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, const cv::Mat& image, bool letterbox,
+                      float scale, float padX, float padY, cv::Mat& confMap);
 };

@@ -93,6 +93,8 @@ struct DynamicConfig
     float       sigma      = 20.0f;
     float       minSem     = 0.3f;
     float       yoloConf   = 0.4f;
+    int         yoloSegMask = 1;      // DSLAM_YOLO_SEG_MASK: segmentation models (YOLOE/YOLO11-seg): 1 = instance masks, 0 = shrunk boxes as for YOLOv5
+    float       yoloNmsIou  = 0.5f;   // DSLAM_YOLO_NMS_IOU: NMS overlap for segmentation models (masks are computed only for kept boxes)
     std::string yoloModel  = "/home/shirt/yolov5_models/yolov5n.onnx";
     bool        secondOpt  = false;
     bool        verbose    = false;
@@ -226,6 +228,8 @@ private:
         if(const char* s = std::getenv("DSLAM_SIGMA"))      c.sigma     = std::stof(s);
         if(const char* s = std::getenv("DSLAM_MIN_SEM"))    c.minSem    = std::stof(s);
         if(const char* s = std::getenv("DSLAM_YOLO_CONF"))  c.yoloConf  = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_YOLO_SEG_MASK")) c.yoloSegMask = std::atoi(s);
+        if(const char* s = std::getenv("DSLAM_YOLO_NMS_IOU"))  c.yoloNmsIou  = std::stof(s);
         if(const char* s = std::getenv("DSLAM_YOLO_MODEL")) c.yoloModel = s;
         if(const char* s = std::getenv("DSLAM_SECOND_OPT")) c.secondOpt = std::atoi(s) != 0;
         if(const char* s = std::getenv("DSLAM_VERBOSE"))    c.verbose   = std::atoi(s) != 0;
@@ -315,7 +319,7 @@ private:
         std::cout << "[DynamicConfig] mode=" << c.ModeName()
                   << " sigma=" << c.sigma
                   << " min_sem=" << c.minSem
-                  << " yolo_conf=" << c.yoloConf
+                  << " yolo_conf=" << c.yoloConf << " yolo_seg_mask=" << c.yoloSegMask << " yolo_nms_iou=" << c.yoloNmsIou
                   << " second_opt=" << c.secondOpt
                   << " verbose=" << c.verbose
                   << " yolo_gpu=" << c.yoloGpu << " yolo_fp16=" << c.yoloFp16

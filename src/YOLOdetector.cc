@@ -118,9 +118,9 @@ bool YOLOdetector::LoadModel(const std::string &modelPath)
     }
     if(mbTrt)
     {
-        cv::Mat warm;
+        std::vector<cv::Mat> warm;
         for(int i = 0; i < 10; i++)
-            if(!mTrt.Infer(blob, warm)) { mbTrt = false; std::cout << "[YOLO] TensorRT warm-up failed -> OpenCV DNN" << std::endl; break; }
+            if(!mTrt.InferAll(blob, warm)) { mbTrt = false; std::cout << "[YOLO] TensorRT warm-up failed -> OpenCV DNN" << std::endl; break; }
     }
 
     return true;
@@ -190,8 +190,7 @@ cv::Mat YOLOdetector::Infer(const cv::Mat &image)
     bool trtDone = false;
     if(mbTrt)
     {
-        cv::Mat decoded;
-        if(blob.isContinuous() && mTrt.Infer(blob, decoded)) { outs.push_back(decoded); trtDone = true; }
+        if(blob.isContinuous() && mTrt.InferAll(blob, outs)) trtDone = true;
     }
     if(!trtDone)
     {
@@ -201,6 +200,32 @@ cv::Mat YOLOdetector::Infer(const cv::Mat &image)
     const clk::time_point tFwd1 = clk::now();
     mfPreMs = ms(tPre0, tFwd0);
     mfFwdMs = ms(tFwd0, tFwd1);
+
+    // YOLO11-seg / YOLOE-seg models (Stage 1): [1, 4+nc+32, N] + [1, 32, ph, pw]
+    {
+        const cv::Mat* pred = nullptr;
+        const cv::Mat* protos = nullptr;
+        for(const cv::Mat& o : outs)
+        {
+            if(o.dims == 3 && o.size[1] >= 4 + 1 + 32 && o.size[2] > o.size[1]) pred = &o;
+            if(o.dims == 4 && o.size[1] == 32) protos = &o;
+        }
+        if(pred && protos)
+        {
+            static bool reportedSeg = false;
+            if(!reportedSeg)
+            {
+                std::cout << "[YOLO] outputs: [" << pred->size << "] [" << protos->size << "] -> segmentation model, "
+                          << (pred->size[1] - 36) << " classes (all treated as possibly dynamic), "
+                          << (ORB_SLAM3::DynamicConfig::Get().yoloSegMask ? "instance masks" : "shrunk boxes") << std::endl;
+                reportedSeg = true;
+            }
+            cv::Mat m = DecodeSeg(*pred, *protos, image, letterbox, scale, padX, padY, confMap);
+            mConfidenceMap = confMap;
+            mfPostMs = ms(tFwd1, clk::now());
+            return m;
+        }
+    }
 
     std::vector<float> dets;           // decoded rows of 85 floats: cx, cy, w, h, obj, 80 class scores
     bool haveDecoded = false;
@@ -433,4 +458,149 @@ bool YOLOdetector::FastBlob(const cv::Mat& image, int px, int py)
         CV_Assert(roi.data == plane.ptr<uchar>(py));   // LUT did not reallocate
     }
     return true;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// YOLO11-seg / YOLOE-seg decoding (Stage 1, 16 Dec).
+// pred   [1, C, N], C = 4 + nc + 32: rows 0-3 box (cx, cy, w, h in 640x640 network pixels), rows 4..4+nc-1 class
+//        scores (sigmoid already applied in the exported graph), last 32 rows mask coefficients. N = 8400 at 640.
+// protos [1, 32, ph, pw] (160x160 at 640): an object's mask = sigmoid(coefficients . protos), cut to its box.
+// Every class in the exported list is treated as possibly dynamic (the list is chosen at export time).
+cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, const cv::Mat& image, bool letterbox,
+                                float scale, float padX, float padY, cv::Mat& confMap)
+{
+    const ORB_SLAM3::DynamicConfig& cfg = ORB_SLAM3::DynamicConfig::Get();
+    const int C = pred.size[1], N = pred.size[2];
+    const int nc = C - 4 - 32;
+    const int ph = protos.size[2], pw = protos.size[3];
+    const cv::Mat predC = pred.isContinuous() ? pred : pred.clone();
+    const float* P = predC.ptr<float>();
+    auto at = [&](int row, int i) { return P[static_cast<size_t>(row) * N + i]; };
+
+    // 1. candidates above the threshold, then NMS (masks are computed only for the kept ones)
+    std::vector<cv::Rect> boxes;     // network (640) pixels
+    std::vector<float> scores;
+    std::vector<int> anchor;
+    std::vector<cv::Rect> nmsBoxes;  // shifted by class, so NMS works per class (as in Ultralytics)
+    for(int i = 0; i < N; i++)
+    {
+        float best = 0.0f;
+        int bestC = 0;
+        for(int c = 0; c < nc; c++)
+            if(at(4 + c, i) > best) { best = at(4 + c, i); bestC = c; }
+        if(best < cfg.yoloConf) continue;
+        const float cx = at(0, i), cy = at(1, i), w = at(2, i), h = at(3, i);
+        boxes.emplace_back(static_cast<int>(cx - w / 2), static_cast<int>(cy - h / 2),
+                           static_cast<int>(w), static_cast<int>(h));
+        scores.push_back(best);
+        anchor.push_back(i);
+        nmsBoxes.push_back(boxes.back() + cv::Point(4096 * bestC, 4096 * bestC));
+    }
+    std::vector<int> keep;
+    if(!boxes.empty())
+        cv::dnn::NMSBoxes(nmsBoxes, scores, cfg.yoloConf, cfg.yoloNmsIou, keep);
+
+    mnLastDetections = 0;
+    mvLastBoxes.clear();
+    cv::Mat mask(image.rows, image.cols, CV_8UC1, cv::Scalar(255));
+    if(keep.empty())
+        return mask;
+
+    // network (640) pixels -> image pixels
+    auto toImage = [&](const cv::Rect& r) {
+        int x, y, w, h;
+        if(letterbox)
+        {
+            x = static_cast<int>((r.x - padX) / scale);
+            y = static_cast<int>((r.y - padY) / scale);
+            w = static_cast<int>(r.width / scale);
+            h = static_cast<int>(r.height / scale);
+        }
+        else
+        {
+            x = static_cast<int>(r.x * image.cols / 640.0);
+            y = static_cast<int>(r.y * image.rows / 640.0);
+            w = static_cast<int>(r.width * image.cols / 640.0);
+            h = static_cast<int>(r.height * image.rows / 640.0);
+        }
+        return cv::Rect(x, y, w, h) & cv::Rect(0, 0, image.cols, image.rows);
+    };
+
+    // 2. boxes for the map filter: shrunk to 80 % as in the YOLOv5 path (same behaviour downstream)
+    const float shrink = 0.8f;
+    std::vector<cv::Rect> imgBoxes;
+    for(int k : keep)
+    {
+        const cv::Rect r = toImage(boxes[k]);
+        imgBoxes.push_back(r);
+        if(r.width <= 0 || r.height <= 0) continue;
+        const int nw = static_cast<int>(r.width * shrink), nh = static_cast<int>(r.height * shrink);
+        mvLastBoxes.emplace_back(r.x + (r.width - nw) / 2, r.y + (r.height - nh) / 2, nw, nh);
+        mnLastDetections++;
+    }
+
+    if(!cfg.yoloSegMask)
+    {
+        // same mask as the YOLOv5 path: filled shrunk boxes, box score on their pixels
+        for(size_t j = 0; j < keep.size(); j++)
+        {
+            const cv::Rect r = imgBoxes[j];
+            if(r.width <= 0 || r.height <= 0) continue;
+            const int nw = static_cast<int>(r.width * shrink), nh = static_cast<int>(r.height * shrink);
+            const cv::Rect s(r.x + (r.width - nw) / 2, r.y + (r.height - nh) / 2, nw, nh);
+            cv::rectangle(mask, s, 0, -1);
+            cv::Mat roi = confMap(s & cv::Rect(0, 0, image.cols, image.rows));
+            cv::max(roi, static_cast<double>(scores[keep[j]]), roi);
+        }
+        cv::dilate(mask, mask, cv::Mat(), cv::Point(-1, -1), 1);
+        return mask;
+    }
+
+    // 3. instance masks: one matrix product for all kept objects, (k x 32) * (32 x ph*pw)
+    const cv::Mat protC = protos.isContinuous() ? protos : protos.clone();
+    const cv::Mat Pm(32, ph * pw, CV_32F, const_cast<float*>(protC.ptr<float>()));
+    cv::Mat Cm(static_cast<int>(keep.size()), 32, CV_32F);
+    for(size_t j = 0; j < keep.size(); j++)
+        for(int m = 0; m < 32; m++)
+            Cm.at<float>(static_cast<int>(j), m) = at(4 + nc + m, anchor[keep[j]]);
+    const cv::Mat logits = Cm * Pm;   // > 0  <=>  sigmoid > 0.5
+
+    const float ratioX = 640.0f / pw, ratioY = 640.0f / ph;
+    cv::Mat dynGrid(ph, pw, CV_8UC1, cv::Scalar(0));
+    cv::Mat confGrid(ph, pw, CV_32F, cv::Scalar(0));
+    for(size_t j = 0; j < keep.size(); j++)
+    {
+        const cv::Rect& b = boxes[keep[j]];   // the mask is cut to its own box, as Ultralytics does
+        const cv::Rect g = cv::Rect(static_cast<int>(std::floor(b.x / ratioX)), static_cast<int>(std::floor(b.y / ratioY)),
+                                    static_cast<int>(std::ceil(b.width / ratioX)) + 1, static_cast<int>(std::ceil(b.height / ratioY)) + 1)
+                           & cv::Rect(0, 0, pw, ph);
+        if(g.area() <= 0) continue;
+        const cv::Mat lg = logits.row(static_cast<int>(j)).reshape(1, ph);
+        const cv::Mat on = lg(g) > 0.0f;
+        dynGrid(g).setTo(255, on);
+        cv::Mat cg = confGrid(g);
+        cv::Mat sc(g.size(), CV_32F, cv::Scalar(scores[keep[j]]));
+        cv::Mat mx;
+        cv::max(cg, sc, mx);
+        mx.copyTo(cg, on);
+    }
+
+    // 4. grid -> 640x640 network image -> camera image (undo the letterbox)
+    cv::Mat dyn640, conf640;
+    cv::resize(dynGrid, dyn640, cv::Size(640, 640), 0, 0, cv::INTER_LINEAR);
+    cv::resize(confGrid, conf640, cv::Size(640, 640), 0, 0, cv::INTER_NEAREST);
+    cv::Rect valid(0, 0, 640, 640);
+    if(letterbox)
+        valid = cv::Rect(static_cast<int>(padX), static_cast<int>(padY),
+                         static_cast<int>(std::round(image.cols * scale)), static_cast<int>(std::round(image.rows * scale)))
+                & cv::Rect(0, 0, 640, 640);
+    cv::Mat dynImg, confImg;
+    cv::resize(dyn640(valid), dynImg, image.size(), 0, 0, cv::INTER_NEAREST);
+    cv::resize(conf640(valid), confImg, image.size(), 0, 0, cv::INTER_NEAREST);
+    mask.setTo(0, dynImg > 127);
+    cv::max(confMap, confImg, confMap);
+
+    cv::dilate(mask, mask, cv::Mat(), cv::Point(-1, -1), 1);
+    return mask;
 }

@@ -179,6 +179,11 @@ add_executable(yolo_bench tools/yolo_bench.cc src/TrtEngine.cc)
 target_link_libraries(yolo_bench ${OpenCV_LIBS} ${TRT_LIBS})
 set_target_properties(yolo_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
 
+# Stage 1: run the system's own detector on frames and save mask pictures (checks a new model, e.g. YOLOE-seg)
+add_executable(yolo_mask_check tools/yolo_mask_check.cc src/YOLOdetector.cc src/TrtEngine.cc)
+target_link_libraries(yolo_mask_check ${OpenCV_LIBS} ${TRT_LIBS})
+set_target_properties(yolo_mask_check PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+
 if(realsense2_FOUND)
     add_executable(rgbd_realsense_D435i
             Examples/RGB-D/rgbd_realsense_D435i.cc)
