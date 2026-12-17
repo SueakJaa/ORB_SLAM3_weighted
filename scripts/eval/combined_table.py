@@ -108,6 +108,7 @@ def main():
                     help="variant names in column order (default: ORB-SLAM3, GEOK2_G10, GEOK2_MF, GEOK2Z_MF); "
                          "EXP:VARIANT takes the variant from that experiment for both datasets (e.g. stage1_tum:YE26_SW)")
     ap.add_argument("--tum-only", action="store_true", help="only the TUM block")
+    ap.add_argument("--bonn-only", action="store_true", help="only the Bonn block")
     ap.add_argument("--bonn-dev", action="store_true", help="Bonn block over the 5 development sequences, not the test set")
     ap.add_argument("--test", nargs=2, default=None, metavar=("A", "B"),
                     help="Mann-Whitney of A against B (default: GEOK2Z_MF GEOK2_MF)")
@@ -131,11 +132,11 @@ def main():
     if TEST[0] not in [v for v, _ in VARIANTS] or TEST[1] not in [v for v, _ in VARIANTS]:
         sys.exit("both --test variants must be among --variants")
     used = [v for v, _ in VARIANTS]
-    exps = {TUM_SRC[v] for v in used} | (set() if a.tum_only else {BONN_SRC[v] for v in used})
+    exps = (set() if a.bonn_only else {TUM_SRC[v] for v in used}) | (set() if a.tum_only else {BONN_SRC[v] for v in used})
     data = {e: load(a.root, e) for e in exps}
     out = ["ATE = median over runs of ATE RMSE [m]; fail = runs with ATE > 0.1 m or crashed; "
            f"track% = mean share of frames with a pose. p = Mann-Whitney U, {TEST[0]} vs {TEST[1]}.", ""]
-    l1, w1 = block("TUM RGB-D", TUM, TUM_SRC, a.tum_runs, data)
+    l1, w1 = ([], []) if a.bonn_only else block("TUM RGB-D", TUM, TUM_SRC, a.tum_runs, data)
     if a.tum_only:
         l2, w2 = [], []
     else:
