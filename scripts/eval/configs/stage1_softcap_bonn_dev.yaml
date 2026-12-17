@@ -1,0 +1,46 @@
+# Stage 1 (17 Dec): full 10-run development evaluation of the soft cap. Rules fixed before the run
+# (compare with GEOK2Z_MF_PAR_TRT via combined_table.py; TUM: thesis_z, Bonn dev: stage1_bonn_dev):
+#   "replaces the switch": YE26_SOFT_CAP not significantly worse than GEOK2Z_MF_PAR_TRT on any sequence after
+#                          Holm, and no sequence with >= 2 extra failures of 10
+#   "improves":            additionally significantly better on at least one sequence
+#   soft vs hard:          YE26_SOFT_CAP vs YE26_HARD_CAP, Mann-Whitney + Holm, reported either way
+#   soft cap vs switch:    YE26_SOFT_CAP vs YE26_SOFT_SW, reported either way
+# Variants run in the listed order (main method and its ablation first).
+name: stage1_softcap_bonn_dev
+bonn_gt: bonn_tm
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: YE26_SOFT_CAP
+variants:
+  YE26_SOFT_CAP: {DSLAM_WEIGHT: 1, DSLAM_WEIGHT_CAP: 10, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                  DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  YE26_HARD_CAP: {DSLAM_WEIGHT: 2, DSLAM_WEIGHT_CAP: 10, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                  DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  YE26_SOFT_SW:  {DSLAM_WEIGHT: 1, DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10,
+                 DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150,
+                 DSLAM_KF_SWITCH_GEO_MINCONF: 2,
+                 DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1,
+                 DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+sequences:
+  - bonn_crowd3
+  - bonn_synchronous2
+  - bonn_moving_obstructing_box2
+  - bonn_placing_obstructing_box
+  - bonn_removing_obstructing_box

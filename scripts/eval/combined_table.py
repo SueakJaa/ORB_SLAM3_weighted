@@ -25,6 +25,8 @@ from common import short  # noqa: E402
 TUM = ["freiburg3_walking_xyz", "freiburg3_walking_static", "freiburg3_walking_halfsphere", "freiburg3_walking_rpy",
        "freiburg3_sitting_xyz", "freiburg3_sitting_static", "freiburg3_sitting_halfsphere",
        "freiburg2_desk_with_person", "freiburg1_room", "freiburg1_desk", "freiburg1_desk2", "freiburg1_360"]
+BONN_DEV = ["bonn_crowd3", "bonn_synchronous2", "bonn_moving_obstructing_box2", "bonn_placing_obstructing_box",
+            "bonn_removing_obstructing_box"]
 BONN = ["bonn_balloon", "bonn_balloon2", "bonn_crowd", "bonn_crowd2", "bonn_person_tracking", "bonn_person_tracking2",
         "bonn_moving_nonobstructing_box", "bonn_moving_obstructing_box", "bonn_synchronous", "bonn_static"]
 LABELS = {"A0_orbslam3": "ORB-SLAM3", "GEOK2Z_MF_PAR_TRT": "Old (YOLOv5n + switch)", "YE26_SW": "YOLOE-26S + switch"}
@@ -106,6 +108,7 @@ def main():
                     help="variant names in column order (default: ORB-SLAM3, GEOK2_G10, GEOK2_MF, GEOK2Z_MF); "
                          "EXP:VARIANT takes the variant from that experiment for both datasets (e.g. stage1_tum:YE26_SW)")
     ap.add_argument("--tum-only", action="store_true", help="only the TUM block")
+    ap.add_argument("--bonn-dev", action="store_true", help="Bonn block over the 5 development sequences, not the test set")
     ap.add_argument("--test", nargs=2, default=None, metavar=("A", "B"),
                     help="Mann-Whitney of A against B (default: GEOK2Z_MF GEOK2_MF)")
     ap.add_argument("--out", default="combined_table.md")
@@ -136,7 +139,8 @@ def main():
     if a.tum_only:
         l2, w2 = [], []
     else:
-        l2, w2 = block("Bonn RGB-D Dynamic", BONN, BONN_SRC, a.bonn_runs, data)
+        l2, w2 = block("Bonn RGB-D Dynamic" + (" (development sequences)" if a.bonn_dev else ""),
+                       BONN_DEV if a.bonn_dev else BONN, BONN_SRC, a.bonn_runs, data)
     out += l1 + [""] + l2
     if w1 + w2:
         out += ["", "Missing runs: " + "; ".join(w1 + w2)]
