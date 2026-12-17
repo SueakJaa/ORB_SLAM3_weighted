@@ -3619,6 +3619,11 @@ bool Tracking::NeedNewKeyFrame()
     const bool c1c = mSensor!=System::MONOCULAR && mSensor!=System::IMU_MONOCULAR && mSensor!=System::IMU_STEREO && mSensor!=System::IMU_RGBD && (fInl<fRef*0.25f || bNeedToInsertClose) ;
     // Condition 2: Few tracked points compared to reference keyframe. Lots of visual odometry compared to map matches.
     const bool c2 = (((fInl<fRef*thRefRatio || bNeedToInsertClose)) && fInl>15.0f);
+    mDiag.wInl = fInl; mDiag.wRef = fRef;
+    mDiag.wTrackedClose = bWKF ? fTrackedClose : static_cast<float>(nTrackedClose);
+    mDiag.wNonTrackedClose = bWKF ? fNonTrackedClose : static_cast<float>(nNonTrackedClose);
+    mDiag.kfCond = (c1a ? 1 : 0) | (c1b ? 2 : 0) | (c1c ? 4 : 0) | (fInl < fRef * thRefRatio ? 8 : 0) |
+                   (bNeedToInsertClose ? 16 : 0) | (fInl > 15.0f ? 32 : 0);
 
     //std::cout << "NeedNewKF: c1a=" << c1a << "; c1b=" << c1b << "; c1c=" << c1c << "; c2=" << c2 << std::endl;
     // Temporal condition for Inertial cases
@@ -5067,7 +5072,8 @@ void Tracking::WriteDiagLine(bool bNeedKF)
         mDiagOut << "frame,t,state,yolo_frac,kf_rule_active,matched,outliers,outliers_in_box,"
                     "inliers_in_box,inliers_track,inliers_kf,ref_matches,tracked_close,"
                     "nontracked_close,need_kf,kf_created,new_mp,new_mp_in_box,mp_filtered,dyn_map_frac,"
-                    "map_points,map_keyframes,dt_largest,dt_streak\n";
+                    "map_points,map_keyframes,dt_largest,dt_streak,w_inl,w_ref,w_tracked_close,"
+                    "w_nontracked_close,kf_cond\n";
     }
     mDiagOut << mCurrentFrame.mnId << ',' << std::fixed << std::setprecision(6) << mCurrentFrame.mTimeStamp << ','
              << static_cast<int>(mState) << ',' << std::setprecision(3) << mfYoloFrac << ','
@@ -5081,7 +5087,9 @@ void Tracking::WriteDiagLine(bool bNeedKF)
         if(mCurrentFrame.mvbDynamicMap[i]) nDynMap++;
     mDiagOut << std::setprecision(3) << (mCurrentFrame.N > 0 ? static_cast<float>(nDynMap) / mCurrentFrame.N : 0.0f) << ','
              << mpAtlas->MapPointsInMap() << ',' << mpAtlas->KeyFramesInMap() << ','
-             << std::setprecision(4) << mfDepthTrigLargest << ',' << mnDepthTrigStreak << '\n';
+             << std::setprecision(4) << mfDepthTrigLargest << ',' << mnDepthTrigStreak << ','
+             << std::setprecision(1) << mDiag.wInl << ',' << mDiag.wRef << ',' << mDiag.wTrackedClose << ','
+             << mDiag.wNonTrackedClose << ',' << mDiag.kfCond << '\n';
 }
 
 } //namespace ORB_SLAM

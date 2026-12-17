@@ -367,6 +367,10 @@ protected:
     {
         int matched = 0, outliers = 0, outliersInBox = 0, inliersInBox = 0;
         int refMatches = -1, trackedClose = -1, nonTrackedClose = -1;
+        // keyframe decision, weighted values (DSLAM_WEIGHT bit 4) and which conditions held (bits: 1 c1a time,
+        // 2 c1b mapping idle, 4 c1c few inliers, 8 ratio < thRefRatio, 16 close-point rule, 32 more than 15 inliers)
+        float wInl = -1.0f, wRef = -1.0f, wTrackedClose = -1.0f, wNonTrackedClose = -1.0f;
+        int kfCond = 0;
         int newMP = 0, newMPInBox = 0;
         int mpFiltered = 0;          // close points not turned into map points by DSLAM_MAP_FILTER
         bool kfCreated = false;
