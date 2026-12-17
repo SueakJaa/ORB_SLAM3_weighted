@@ -12,6 +12,9 @@ Columns
   KFs         keyframes created
   out in/out  outlier share of matched points inside / outside the region (frames with a region); the switch's
               motion test needs inside clearly above outside
+  mapout%     mean share of keypoints the map filter keeps out of the map (dyn_map_frac), frames with the switch on
+  newMP in    share of new map points created inside the detector's boxes (new_mp_in_box / new_mp); with the map
+              filter working these should be few
 """
 import argparse
 import csv
@@ -41,7 +44,11 @@ def summarise(path):
     inside = 100 * oi / (oi + ii) if oi + ii > 0 else 0.0
     out_n = mt - (oi + ii)
     outside = 100 * (ot - oi) / out_n if out_n > 0 else 0.0
-    return n, det, region, hit, sw, kfs, inside, outside
+    on = [r for r in rows if f(r, "kf_rule_active") > 0]
+    mapout = 100 * sum(f(r, "dyn_map_frac") for r in on) / len(on) if on else 0.0
+    nmp = sum(f(r, "new_mp") for r in rows)
+    nmp_in = 100 * sum(f(r, "new_mp_in_box") for r in rows) / nmp if nmp > 0 else 0.0
+    return n, det, region, hit, sw, kfs, inside, outside, mapout, nmp_in
 
 
 def main():
@@ -51,7 +58,7 @@ def main():
     cfg = load_config(a.config)
     root = os.path.join(os.path.expanduser(cfg["results_root"]), cfg["name"])
     print(f"{'sequence':28s} {'variant':22s} {'run':6s} {'frames':>6s} {'det%':>6s} {'region%':>8s} {'hit%':>6s} "
-          f"{'switch%':>8s} {'KFs':>5s} {'out in%':>8s} {'out out%':>9s}")
+          f"{'switch%':>8s} {'KFs':>5s} {'out in%':>8s} {'out out%':>9s} {'mapout%':>8s} {'newMP in%':>10s}")
     for seq in cfg["sequences"]:
         for var in cfg["variants"]:
             vd = os.path.join(root, seq, var)
@@ -63,9 +70,9 @@ def main():
                     continue
                 s = summarise(p)
                 if s:
-                    n, det, region, hit, sw, kfs, inside, outside = s
+                    n, det, region, hit, sw, kfs, inside, outside, mapout, nmp_in = s
                     print(f"{seq:28s} {var:22s} {run:6s} {n:6d} {det:6.1f} {region:8.1f} {hit:6.1f} {sw:8.1f} "
-                          f"{kfs:5d} {inside:8.1f} {outside:9.1f}")
+                          f"{kfs:5d} {inside:8.1f} {outside:9.1f} {mapout:8.1f} {nmp_in:10.1f}")
 
 
 if __name__ == "__main__":

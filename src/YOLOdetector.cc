@@ -574,8 +574,10 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
         return cv::Rect(x, y, w, h) & cv::Rect(0, 0, image.cols, image.rows);
     };
 
-    // 2. boxes for the map filter: shrunk to 80 % as in the YOLOv5 path (same behaviour downstream)
-    const float shrink = 0.8f;
+    // 2. boxes for the map filter: scaled about their centre by DSLAM_YOLO_SEG_BOX_SCALE (0.8 = shrunk as in the
+    //    YOLOv5 path; > 1 enlarges them), clipped to the image. YOLOv5 passes all its overlapping candidates
+    //    (no NMS), which together cover more than one clean box per person (stage1_switchdiag, 17 Dec).
+    const float shrink = cfg.yoloSegBoxScale;
     std::vector<cv::Rect> imgBoxes;
     for(int k : keep)
     {
@@ -583,7 +585,8 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
         imgBoxes.push_back(r);
         if(r.width <= 0 || r.height <= 0) continue;
         const int nw = static_cast<int>(r.width * shrink), nh = static_cast<int>(r.height * shrink);
-        mvLastBoxes.emplace_back(r.x + (r.width - nw) / 2, r.y + (r.height - nh) / 2, nw, nh);
+        mvLastBoxes.push_back(cv::Rect(r.x + (r.width - nw) / 2, r.y + (r.height - nh) / 2, nw, nh)
+                              & cv::Rect(0, 0, image.cols, image.rows));
         mnLastDetections++;
     }
 
