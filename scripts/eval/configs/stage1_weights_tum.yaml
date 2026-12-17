@@ -1,0 +1,55 @@
+# Stage 1, step 4-5 (17 Dec): soft per-landmark weights (src/LandmarkWeight.cc) with YOLOE-26S.
+# Compare with GEOK2Z_MF_PAR_TRT (old, thesis_z / stage1_bonn_dev) and YE26_SW (YOLOE + switch, stage1_tum /
+# stage1_bonn_dev) via combined_table.py EXP:VARIANT. Rules (fixed before the 10-run evaluation):
+#   "replaces the switch": YE26_SOFT not significantly worse than GEOK2Z_MF_PAR_TRT on any sequence after Holm
+#                          and no sequence with >= 2 extra failures of 10
+#   "improves":            additionally significantly better on at least one sequence
+#   soft vs hard:          YE26_SOFT vs YE26_HARD, Mann-Whitney + Holm, reported either way
+name: stage1_weights_tum
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: YE26_SOFT
+variants:
+  # soft per-landmark weights, NO switch (no keyframe cap, no map filter): weights used in pose optimisation,
+  # local BA, the keyframe decision and new map points (DSLAM_WEIGHT_USE=15)
+  YE26_SOFT:    {DSLAM_WEIGHT: 1, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                 DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  # same, hard 0/1 weights (the "hard removal" side of the ablation, same detector and evidence)
+  YE26_HARD:    {DSLAM_WEIGHT: 2, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                 DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  # soft weights on top of the switch (extra ablation row)
+  YE26_SOFT_SW: {DSLAM_WEIGHT: 1, DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10,
+                 DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150,
+                 DSLAM_KF_SWITCH_GEO_MINCONF: 2,
+                 DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1,
+                 DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+sequences:
+  - freiburg3_walking_xyz
+  - freiburg3_walking_static
+  - freiburg3_walking_halfsphere
+  - freiburg3_walking_rpy
+  - freiburg3_sitting_xyz
+  - freiburg3_sitting_static
+  - freiburg3_sitting_halfsphere
+  - freiburg2_desk_with_person
+  - freiburg1_room
+  - freiburg1_desk
+  - freiburg1_desk2
+  - freiburg1_360

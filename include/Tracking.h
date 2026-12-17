@@ -352,6 +352,14 @@ protected:
     std::deque<long> mdGeoConfFrames;   // recent confirmation frames (DSLAM_KF_SWITCH_GEO_MINCONF)
     int   mnDynStreak = 0;            // consecutive frames with YOLO boxes (DSLAM_KF_SWITCH_PERSIST)
     float mfBoxOutlierRatio = -1.0f;  // outlier ratio of matched map points inside boxes (-1 = too few)
+
+    // Stage 1 (DSLAM_WEIGHT, LandmarkWeight.h): per-landmark weights, updated after each pose
+    void UpdateLandmarkWeights();
+    float mfRegionMotion = 0.0f;      // running motion evidence of the detected region(s), 0..1
+    float mfMatchesInliersKFW = 0.0f; // weighted version of mnMatchesInliersKF (keyframe decision)
+    long mnWeightFrames = 0, mnWeightNewSkipped = 0;
+    double mdWeightSumIn = 0.0, mdWeightSumOut = 0.0;
+    long mnWeightIn = 0, mnWeightOut = 0;
     float mfYoloFrac = 0.0f;          // fraction of keypoints inside YOLO boxes (current frame)
 
     // DSLAM_DIAG: per-frame statistics, written as one CSV line per tracked frame

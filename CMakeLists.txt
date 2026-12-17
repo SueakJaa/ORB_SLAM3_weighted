@@ -110,6 +110,7 @@ src/Config.cc
 src/Settings.cc
 src/YOLOdetector.cc
 src/TrtEngine.cc
+src/LandmarkWeight.cc
 include/System.h
 include/Tracking.h
 include/LocalMapping.h

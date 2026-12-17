@@ -165,6 +165,20 @@ struct DynamicConfig
                                         // ignored in tracking (matching skips them), not only kept out of the map
     int         noLoop = 0;             // DSLAM_NO_LOOP: 1 = no loop closing / map merging (diagnosis)
     int         yoloOff = 0;            // DSLAM_YOLO_OFF: 1 = never run YOLO (geometry-only trigger, ablation)
+
+    // ---- Stage 1: soft per-landmark weights (src/LandmarkWeight.cc) ----
+    int         weightMode   = 0;       // DSLAM_WEIGHT: 0 off, 1 soft (running average), 2 hard (0/1, ablation)
+    int         weightUse    = 15;      // DSLAM_WEIGHT_USE bits: 1 pose optimisation, 2 local BA, 4 keyframe decision,
+                                        //   8 new map points
+    float       weightAlpha  = 0.3f;    // DSLAM_WEIGHT_ALPHA: w <- (1-a) w + a (1-d)
+    float       weightOutside = 0.3f;   // DSLAM_WEIGHT_OUTSIDE: evidence outside masks = this x the point's own motion
+    float       weightDetFull = 0.5f;   // DSLAM_WEIGHT_DET_FULL: detector score that counts as full evidence (weaker: less)
+    float       weightMin    = 0.05f;   // DSLAM_WEIGHT_MIN: floor of the weight used by the optimisers (soft mode)
+    float       weightNewThr = 0.5f;    // DSLAM_WEIGHT_NEW_THR: no new map point where evidence > this (also the hard cut)
+    float       weightSpan   = 0.3f;    // DSLAM_WEIGHT_SPAN: region motion = (outliers in - out) / span, clipped to 0..1
+    int         weightRegionPts = 10;   // DSLAM_WEIGHT_REGION_PTS: matched points needed in the region to measure it
+    float       weightRegionKeep = 0.7f; // DSLAM_WEIGHT_REGION_KEEP: region motion running average (frame to frame)
+    bool WeightOn(int bit) const { return weightMode != 0 && (weightUse & bit); }
     int         depthTrigGap = 10;      // DSLAM_DEPTH_TRIG_GAP: frames back (1/3 s at 30 Hz)
     float       depthTrigArea = 3.0f;   // DSLAM_DEPTH_TRIG_AREA: largest region, % of valid pixels
     float       depthTrigFocus = 0.5f;  // DSLAM_DEPTH_TRIG_FOCUS: largest region / all disagreeing pixels
@@ -181,7 +195,7 @@ struct DynamicConfig
     bool UseYOLO()     const { return mode == YOLO || mode == PROPOSED; }
     bool UseGeometry() const { return mode == GEO  || mode == PROPOSED; }
     bool UseWeighting()const { return mode != BASELINE; }
-    bool NeedYOLO()    const { return !yoloOff && (UseYOLO() || mapFilter || kfSemantic || kfSwitch || diag); }
+    bool NeedYOLO()    const { return !yoloOff && (UseYOLO() || mapFilter || kfSemantic || kfSwitch || diag || weightMode); }
 
     const char* GateName() const
     {
@@ -305,6 +319,16 @@ private:
         if(const char* s = std::getenv("DSLAM_DEPTH_TRIG_TRACK"))   c.depthTrigTrack   = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_NO_LOOP"))            c.noLoop           = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_YOLO_OFF"))           c.yoloOff          = std::atoi(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT"))             c.weightMode       = std::atoi(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_USE"))         c.weightUse        = std::atoi(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_ALPHA"))       c.weightAlpha      = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_OUTSIDE"))     c.weightOutside    = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_DET_FULL"))    c.weightDetFull    = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_MIN"))         c.weightMin        = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_NEW_THR"))     c.weightNewThr     = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_SPAN"))        c.weightSpan       = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_REGION_PTS"))  c.weightRegionPts  = std::atoi(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_REGION_KEEP")) c.weightRegionKeep = std::stof(s);
         if(const char* s = std::getenv("DSLAM_DEPTH_TRIG_GAP"))     c.depthTrigGap     = std::max(1, std::atoi(s));
         if(const char* s = std::getenv("DSLAM_DEPTH_TRIG_AREA"))    c.depthTrigArea    = std::stof(s);
         if(const char* s = std::getenv("DSLAM_DEPTH_TRIG_FOCUS"))   c.depthTrigFocus   = std::stof(s);
@@ -346,7 +370,11 @@ private:
                   << " no_loop=" << c.noLoop << " yolo_off=" << c.yoloOff << " depth_trig=" << c.depthTrig << "(gap " << c.depthTrigGap << ", area " << c.depthTrigArea
                   << "%, focus " << c.depthTrigFocus << ", persist " << c.depthTrigPersist << ", scale "
                   << c.depthTrigScale << ", win " << c.depthTrigWin << ", k " << c.depthTrigK << ", pose "
-                  << c.depthTrigPose << ", dilate " << c.depthTrigDilate << ", track " << c.depthTrigTrack << ")" << std::endl;
+                  << c.depthTrigPose << ", dilate " << c.depthTrigDilate << ", track " << c.depthTrigTrack << ")"
+                  << " weight=" << c.weightMode << "(use " << c.weightUse << ", alpha " << c.weightAlpha << ", outside "
+                  << c.weightOutside << ", det_full " << c.weightDetFull << ", min " << c.weightMin << ", new_thr " << c.weightNewThr << ", span "
+                  << c.weightSpan << ", region_pts " << c.weightRegionPts << ", region_keep " << c.weightRegionKeep << ")"
+                  << std::endl;
         return c;
     }
 };

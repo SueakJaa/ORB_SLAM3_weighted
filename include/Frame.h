@@ -242,6 +242,9 @@ public:
     // DSLAM_MAP_FILTER: keypoints kept out of the map. Equal to mvbDynamic, or with
     // DSLAM_MAP_FILTER_DEPTH only the points near the person's depth (background seen inside the box stays).
     std::vector<bool> mvbDynamicMap;
+    // Stage 1 (DSLAM_WEIGHT): dynamic evidence per keypoint after tracking (LandmarkWeight::Evidence), empty if off
+    std::vector<float> mvfDynEvid;
+    float DynEvid(const size_t i) const { return i < mvfDynEvid.size() ? mvfDynEvid[i] : 0.0f; }
     bool IsDynamicMap(const size_t i) const { return i < mvbDynamicMap.size() && mvbDynamicMap[i]; }
     // DSLAM_DEPTH_TRIG_TRACK: keypoints on a moving region found by the depth trigger; matching skips them
     std::vector<bool> mvbIgnoreTrack;

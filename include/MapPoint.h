@@ -29,6 +29,7 @@
 
 #include <opencv2/core/core.hpp>
 #include <mutex>
+#include <atomic>
 
 #include <boost/serialization/serialization.hpp>
 #include <boost/serialization/array.hpp>
@@ -207,7 +208,14 @@ public:
 
     unsigned int mnOriginMapId;
 
-protected:    
+    // Stage 1 (LandmarkWeight.h): how static this point is believed to be, 1 = static. Written by tracking,
+    // read by tracking and local mapping, hence atomic. Not saved with the map (starts at 1 after loading).
+    float GetStaticWeight() const { return mfStaticW.load(std::memory_order_relaxed); }
+    void SetStaticWeight(float w) { mfStaticW.store(w, std::memory_order_relaxed); }
+
+protected:
+    std::atomic<float> mfStaticW{1.0f};
+
 
      // Position in absolute coordinates
      Eigen::Vector3f mWorldPos;

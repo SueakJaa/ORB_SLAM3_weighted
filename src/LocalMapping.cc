@@ -19,6 +19,7 @@
 
 #include "LocalMapping.h"
 #include "DynamicConfig.h"
+#include "LandmarkWeight.h"
 #include "LoopClosing.h"
 #include "ORBmatcher.h"
 #include "Optimizer.h"
@@ -27,6 +28,7 @@
 
 #include<mutex>
 #include<chrono>
+#include<algorithm>
 
 namespace ORB_SLAM3
 {
@@ -486,7 +488,8 @@ void LocalMapping::CreateNewMapPoints()
 
         // Triangulate each match
         const int nmatches = vMatchedIndices.size();
-        const bool bMapFilter = DynamicConfig::Get().mapFilter && (DynamicConfig::Get().mapFilterSites & 2);
+        const bool bMapFilter = (DynamicConfig::Get().mapFilter && (DynamicConfig::Get().mapFilterSites & 2)) ||
+                                DynamicConfig::Get().WeightOn(8);
         for(int ikp=0; ikp<nmatches; ikp++)
         {
             const int &idx1 = vMatchedIndices[ikp].first;
@@ -708,6 +711,8 @@ void LocalMapping::CreateNewMapPoints()
 
             // Triangulation is succesfull
             MapPoint* pMP = new MapPoint(x3D, mpCurrentKeyFrame, mpAtlas->GetCurrentMap());
+            if(DynamicConfig::Get().WeightOn(8))   // start from the stronger evidence of the two views
+                pMP->SetStaticWeight(LandmarkWeight::Initial(std::max(mpCurrentKeyFrame->DynEvid(idx1), pKF2->DynEvid(idx2))));
             if (bPointStereo)
                 countStereo++;
             

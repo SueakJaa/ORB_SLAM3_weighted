@@ -29,6 +29,7 @@
 #include "KannalaBrandt8.h"
 #include "MLPnPsolver.h"
 #include "GeometricTools.h"
+#include "LandmarkWeight.h"
 
 #include <iostream>
 
@@ -3422,6 +3423,10 @@ bool Tracking::TrackLocalMap()
         }
     }
 
+    // Stage 1: per-landmark weights from this frame's evidence (needs the optimised pose and outlier flags)
+    if(DynamicConfig::Get().weightMode)
+        UpdateLandmarkWeights();
+
     // Decide if the tracking was succesful
     // More restrictive if there was a relocalization recently
     mpLocalMapper->mnMatchesInliers=mnMatchesInliers;
@@ -3517,12 +3522,26 @@ bool Tracking::NeedNewKeyFrame()
         nMinObs=2;
     int nRefMatches = mpReferenceKF->TrackedMapPoints(nMinObs);
 
+    // Stage 1 (DSLAM_WEIGHT_USE bit 4): count points by their weight on both sides of the ratio, so points on
+    // moving people neither hold back nor trigger a keyframe (the cause of keyframe flooding in dynamic scenes)
+    const bool bWKF = DynamicConfig::Get().WeightOn(4);
+    float fRefMatches = static_cast<float>(nRefMatches);
+    if(bWKF)
+    {
+        fRefMatches = 0.0f;
+        const std::vector<MapPoint*> vRef = mpReferenceKF->GetMapPointMatches();
+        for(MapPoint* p : vRef)
+            if(p && !p->isBad() && p->Observations() >= nMinObs)
+                fRefMatches += LandmarkWeight::Effective(p->GetStaticWeight());
+    }
+
     // Local Mapping accept keyframes?
     bool bLocalMappingIdle = mpLocalMapper->AcceptKeyFrames();
 
     // Check how many "close" points are being tracked and how many could be potentially created.
     int nNonTrackedClose = 0;
     int nTrackedClose= 0;
+    float fNonTrackedClose = 0.0f, fTrackedClose = 0.0f;   // weighted (bWKF)
 
     if(mSensor!=System::MONOCULAR && mSensor!=System::IMU_MONOCULAR)
     {
@@ -3536,9 +3555,17 @@ bool Tracking::NeedNewKeyFrame()
                 // (with DSLAM_KF_SEMANTIC=1 only outliers inside a YOLO dynamic box)
                 const bool bOutIgnored = dc.ignE4 && mbKfRuleActive && (!dc.kfSemantic || mCurrentFrame.IsDynamic(i));
                 if(mCurrentFrame.mvpMapPoints[i] && (!mCurrentFrame.mvbOutlier[i] || bOutIgnored))
+                {
                     nTrackedClose++;
+                    if(bWKF) fTrackedClose += LandmarkWeight::Effective(mCurrentFrame.mvpMapPoints[i]->GetStaticWeight());
+                }
                 else
+                {
                     nNonTrackedClose++;
+                    // a lost point that was believed dynamic is no reason for a new keyframe
+                    if(bWKF) fNonTrackedClose += mCurrentFrame.mvpMapPoints[i]
+                        ? LandmarkWeight::Effective(mCurrentFrame.mvpMapPoints[i]->GetStaticWeight()) : 1.0f;
+                }
 
             }
         }
@@ -3551,6 +3578,8 @@ bool Tracking::NeedNewKeyFrame()
 
     bool bNeedToInsertClose;
     bNeedToInsertClose = (nTrackedClose<100) && (nNonTrackedClose>70);
+    if(bWKF)
+        bNeedToInsertClose = (fTrackedClose<100.0f) && (fNonTrackedClose>70.0f);
 
     // Thresholds
     float thRefRatio = 0.75f;
@@ -3583,9 +3612,11 @@ bool Tracking::NeedNewKeyFrame()
     // Condition 1b: More than "MinFrames" have passed and Local Mapping is idle
     const bool c1b = ((mCurrentFrame.mnId>=mnLastKeyFrameId+mMinFrames) && bLocalMappingIdle); //mpLocalMapper->KeyframesInQueue() < 2);
     //Condition 1c: tracking is weak
-    const bool c1c = mSensor!=System::MONOCULAR && mSensor!=System::IMU_MONOCULAR && mSensor!=System::IMU_STEREO && mSensor!=System::IMU_RGBD && (mnMatchesInliersKF<nRefMatches*0.25 || bNeedToInsertClose) ;
+    const float fInl = bWKF ? mfMatchesInliersKFW : static_cast<float>(mnMatchesInliersKF);
+    const float fRef = bWKF ? fRefMatches : static_cast<float>(nRefMatches);
+    const bool c1c = mSensor!=System::MONOCULAR && mSensor!=System::IMU_MONOCULAR && mSensor!=System::IMU_STEREO && mSensor!=System::IMU_RGBD && (fInl<fRef*0.25f || bNeedToInsertClose) ;
     // Condition 2: Few tracked points compared to reference keyframe. Lots of visual odometry compared to map matches.
-    const bool c2 = (((mnMatchesInliersKF<nRefMatches*thRefRatio || bNeedToInsertClose)) && mnMatchesInliersKF>15);
+    const bool c2 = (((fInl<fRef*thRefRatio || bNeedToInsertClose)) && fInl>15.0f);
 
     //std::cout << "NeedNewKF: c1a=" << c1a << "; c1b=" << c1b << "; c1c=" << c1c << "; c2=" << c2 << std::endl;
     // Temporal condition for Inertial cases
@@ -3653,7 +3684,7 @@ void Tracking::CreateNewKeyFrame()
         DepthTestForMap();
     KeyFrame* pKF = new KeyFrame(mCurrentFrame,mpAtlas->GetCurrentMap(),mpKeyFrameDB);
     // DSLAM_MAP_FILTER=2: keep people out of the map only while they are confirmed moving
-    pKF->mbFilterDynamic = DynamicConfig::Get().mapFilter != 2 || mbKfRuleActive;
+    pKF->mbFilterDynamic = DynamicConfig::Get().mapFilter != 2 || mbKfRuleActive || DynamicConfig::Get().WeightOn(8);
 
     if(mpAtlas->isImuInitialized()) //  || mpLocalMapper->IsInitializing())
         pKF->bImu = true;
@@ -3690,7 +3721,8 @@ void Tracking::CreateNewKeyFrame()
         vector<pair<float,int> > vDepthIdx;
         int N = (mCurrentFrame.Nleft != -1) ? mCurrentFrame.Nleft : mCurrentFrame.N;
         vDepthIdx.reserve(mCurrentFrame.N);
-        const bool bMapFilter = DynamicConfig::Get().mapFilter && (DynamicConfig::Get().mapFilterSites & 1);
+        const bool bMapFilter = (DynamicConfig::Get().mapFilter && (DynamicConfig::Get().mapFilterSites & 1)) ||
+                                DynamicConfig::Get().WeightOn(8);
         for(int i=0; i<N; i++)
         {
             float z = mCurrentFrame.mvDepth[i];
@@ -3738,6 +3770,8 @@ void Tracking::CreateNewKeyFrame()
                     }
 
                     MapPoint* pNewMP = new MapPoint(x3D,pKF,mpAtlas->GetCurrentMap());
+                    if(DynamicConfig::Get().WeightOn(8))
+                        pNewMP->SetStaticWeight(LandmarkWeight::Initial(mCurrentFrame.DynEvid(i)));
                     pNewMP->AddObservation(pKF,i);
 
                     //Check if it is a stereo observation in order to not
@@ -4658,6 +4692,11 @@ void Tracking::PrintDynamicStats()
     if(c.mapDepthTest)
         std::cout << " depth_test_candidates=" << mnDepthCand << " depth_static=" << mnDepthStatic
                   << " depth_moved=" << mnDepthMoved << " depth_unknown=" << mnDepthUnknown;
+    if(c.weightMode)
+        std::cout << " weight_frames=" << mnWeightFrames
+                  << " weight_mean_in_mask=" << (mnWeightIn ? mdWeightSumIn / mnWeightIn : -1.0)
+                  << " weight_mean_outside=" << (mnWeightOut ? mdWeightSumOut / mnWeightOut : -1.0)
+                  << " weight_new_skipped=" << mnWeightNewSkipped;
     std::cout << std::endl;
 }
 
@@ -4909,6 +4948,112 @@ void Tracking::DepthTriggerScan(const cv::Mat &imDepth)
                 mnDepthTrigIgnored++;
             }
         }
+    }
+}
+
+// Stage 1 (DSLAM_WEIGHT): update every tracked landmark's weight from this frame's evidence, and record the
+// evidence per keypoint (used when new map points are created). Runs after the pose optimisation of
+// TrackLocalMap, so the pose and the outlier flags are this frame's. See LandmarkWeight.h.
+void Tracking::UpdateLandmarkWeights()
+{
+    const DynamicConfig& dc = DynamicConfig::Get();
+    Frame& F = mCurrentFrame;
+    const int N = F.N;
+
+    // 1. region motion: outlier share inside the detected region(s) vs outside, as a running value, so a
+    //    person who stops for a moment keeps a little of it and a seated, still person stays near 0
+    const int nBox = mDiag.outliersInBox + mDiag.inliersInBox;
+    const int nOut = mDiag.matched - nBox;
+    if(nBox >= dc.weightRegionPts && nOut > 0)
+    {
+        const float rIn = static_cast<float>(mDiag.outliersInBox) / nBox;
+        const float rOut = static_cast<float>(mDiag.outliers - mDiag.outliersInBox) / nOut;
+        const float cur = std::min(1.0f, std::max(0.0f, (rIn - rOut) / std::max(dc.weightSpan, 1e-3f)));
+        mfRegionMotion = dc.weightRegionKeep * mfRegionMotion + (1.0f - dc.weightRegionKeep) * cur;
+    }
+    else if(nBox == 0)
+        mfRegionMotion *= dc.weightRegionKeep;   // nothing detected: fade out
+
+    // 2. per keypoint: detector score, own motion (reprojection cost with this frame's pose), evidence
+    const Sophus::SE3f Tcw = F.GetPose();
+    F.mvfDynEvid.assign(N, 0.0f);
+    float fInlKF = 0.0f;
+    const bool bHaveConf = !F.mDynamicConfidence.empty();
+    for(int i = 0; i < N; i++)
+    {
+        const cv::KeyPoint& kpUn = F.mvKeysUn[i];
+        float det = 0.0f;
+        const bool inMask = F.IsDynamic(i);
+        if(inMask && bHaveConf)
+        {
+            const cv::KeyPoint& kp = F.mvKeys[i];
+            const int x = static_cast<int>(kp.pt.x), y = static_cast<int>(kp.pt.y);
+            if(x >= 0 && y >= 0 && x < F.mDynamicConfidence.cols && y < F.mDynamicConfidence.rows)
+                det = F.mDynamicConfidence.at<float>(y, x);
+        }
+
+        MapPoint* pMP = F.mvpMapPoints[i];
+        if(!pMP || pMP->isBad())
+        {
+            // no map point yet: only the region can say it moves (used if a new point is created here)
+            F.mvfDynEvid[i] = LandmarkWeight::Evidence(inMask, det, 0.0f, mfRegionMotion);
+            continue;
+        }
+
+        float motion = 1.0f;   // outliers: at/above the limit
+        if(!F.mvbOutlier[i])
+        {
+            const Eigen::Vector3f Pc = Tcw * pMP->GetWorldPos();
+            if(Pc(2) > 0.0f)
+            {
+                const float invz = 1.0f / Pc(2);
+                const float u = F.fx * Pc(0) * invz + F.cx;
+                const float v = F.fy * Pc(1) * invz + F.cy;
+                const float invSigma2 = F.mvInvLevelSigma2[kpUn.octave];
+                float chi2, lim;
+                if(F.mvuRight[i] >= 0.0f)
+                {
+                    const float ur = u - F.mbf * invz;
+                    const float eu = kpUn.pt.x - u, ev = kpUn.pt.y - v, er = F.mvuRight[i] - ur;
+                    chi2 = (eu * eu + ev * ev + er * er) * invSigma2;
+                    lim = 7.815f;
+                }
+                else
+                {
+                    const float eu = kpUn.pt.x - u, ev = kpUn.pt.y - v;
+                    chi2 = (eu * eu + ev * ev) * invSigma2;
+                    lim = 5.991f;
+                }
+                motion = std::min(1.0f, chi2 / lim);
+            }
+        }
+
+        const float d = LandmarkWeight::Evidence(inMask, det, motion, mfRegionMotion);
+        F.mvfDynEvid[i] = d;
+        const float w = LandmarkWeight::Update(pMP->GetStaticWeight(), d);
+        pMP->SetStaticWeight(w);
+
+        if(!F.mvbOutlier[i] && (mbOnlyTracking || pMP->Observations() > 0))
+            fInlKF += LandmarkWeight::Effective(w);
+        if(inMask) { mdWeightSumIn += w; mnWeightIn++; }
+        else       { mdWeightSumOut += w; mnWeightOut++; }
+    }
+    mfMatchesInliersKFW = fInlKF;
+    mnWeightFrames++;
+
+    // 3. new map points (bit 8): no point where the evidence is high. Keep the map filter's own flags when it
+    //    is active this frame (soft weights + switch ablation), otherwise the weights decide alone.
+    if(dc.WeightOn(8))
+    {
+        const bool bFilterNow = dc.mapFilter && (dc.mapFilter != 2 || mbKfRuleActive);
+        if(!bFilterNow || F.mvbDynamicMap.size() != static_cast<size_t>(N))
+            F.mvbDynamicMap.assign(N, false);
+        for(int i = 0; i < N; i++)
+            if(F.mvfDynEvid[i] > dc.weightNewThr)
+            {
+                if(!F.mvbDynamicMap[i] && !F.mvpMapPoints[i]) mnWeightNewSkipped++;
+                F.mvbDynamicMap[i] = true;
+            }
     }
 }
 

@@ -78,6 +78,7 @@ Frame::Frame(const Frame &frame)
     mDynamicConfidence = frame.mDynamicConfidence;
     mvbDynamic         = frame.mvbDynamic;
     mvbDynamicMap      = frame.mvbDynamicMap;
+    mvfDynEvid         = frame.mvfDynEvid;
     mvbIgnoreTrack     = frame.mvbIgnoreTrack;
 
     for(int i=0;i<FRAME_GRID_COLS;i++)

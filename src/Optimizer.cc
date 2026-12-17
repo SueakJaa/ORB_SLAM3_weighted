@@ -19,6 +19,7 @@
 
 #include "Optimizer.h"
 #include "DynamicConfig.h"
+#include "LandmarkWeight.h"
 
 
 #include <complex>
@@ -852,6 +853,13 @@ static g2o::RobustKernel* MakePoseKernel(const DynamicConfig& cfg, const float d
     }
 }
 
+// Stage 1 (DSLAM_WEIGHT): weight of a landmark inside an optimiser (bit 1 = pose optimisation, 2 = local BA).
+// Scales the edge's information matrix; the outlier tests stay on the unweighted reprojection cost.
+static inline float LandmarkW(const MapPoint* pMP, int bit)
+{
+    return (pMP && DynamicConfig::Get().WeightOn(bit)) ? LandmarkWeight::Effective(pMP->GetStaticWeight()) : 1.0f;
+}
+
 int Optimizer::PoseOptimization(Frame *pFrame)
 {
     g2o::SparseOptimizer optimizer;
@@ -890,6 +898,9 @@ int Optimizer::PoseOptimization(Frame *pFrame)
     vector<size_t> vnIndexEdgeStereo;
     vpEdgesStereo.reserve(N);
     vnIndexEdgeStereo.reserve(N);
+    // Stage 1: landmark weight and 1/sigma^2 per edge (outlier tests use the unweighted cost)
+    vector<float> vfWMono, vfInvS2Mono, vfWFHR, vfInvS2FHR, vfWStereo;
+    const bool bLmW = dcfg.WeightOn(1);
 
     const float deltaMono = sqrt(5.991);
     const float deltaStereo = sqrt(7.815);
@@ -922,7 +933,7 @@ int Optimizer::PoseOptimization(Frame *pFrame)
                     const float invSigma2 = pFrame->mvInvLevelSigma2[kpUn.octave];
 
                     // Unweighted, as in original ORB-SLAM3 (paper weights stereo edges only)
-                    e->setInformation(Eigen::Matrix2d::Identity() * invSigma2);
+                    e->setInformation(Eigen::Matrix2d::Identity() * invSigma2 * LandmarkW(pMP, 1));
 
                     e->setRobustKernel(MakePoseKernel(dcfg, deltaMono));
 
@@ -933,6 +944,8 @@ int Optimizer::PoseOptimization(Frame *pFrame)
 
                     vpEdgesMono.push_back(e);
                     vnIndexEdgeMono.push_back(i);
+                    vfWMono.push_back(LandmarkW(pMP, 1));
+                    vfInvS2Mono.push_back(invSigma2);
                 }
                 else  // Stereo observation
                 {
@@ -951,7 +964,7 @@ int Optimizer::PoseOptimization(Frame *pFrame)
                     const float invSigma2 = pFrame->mvInvLevelSigma2[kpUn.octave];
                     // Round 0 is unweighted, so chi2 used for w_geo is the plain reprojection cost.
                     // Weights are applied after round 0 (see below).
-                    Eigen::Matrix3d Info = Eigen::Matrix3d::Identity() * invSigma2;
+                    Eigen::Matrix3d Info = Eigen::Matrix3d::Identity() * invSigma2 * LandmarkW(pMP, 1);
                     e->setInformation(Info);
 
                     e->setRobustKernel(MakePoseKernel(dcfg, deltaStereo));
@@ -967,6 +980,7 @@ int Optimizer::PoseOptimization(Frame *pFrame)
 
                     vpEdgesStereo.push_back(e);
                     vnIndexEdgeStereo.push_back(i);
+                    vfWStereo.push_back(LandmarkW(pMP, 1));
                 }
             }
             //SLAM with respect a rigid body
@@ -989,7 +1003,7 @@ int Optimizer::PoseOptimization(Frame *pFrame)
                     e->setMeasurement(obs);
                     const float invSigma2 = pFrame->mvInvLevelSigma2[kpUn.octave];
                    
-                    e->setInformation(Eigen::Matrix2d::Identity() * invSigma2);
+                    e->setInformation(Eigen::Matrix2d::Identity() * invSigma2 * LandmarkW(pMP, 1));
 
                     e->setRobustKernel(MakePoseKernel(dcfg, deltaMono));
 
@@ -1000,6 +1014,8 @@ int Optimizer::PoseOptimization(Frame *pFrame)
 
                     vpEdgesMono.push_back(e);
                     vnIndexEdgeMono.push_back(i);
+                    vfWMono.push_back(LandmarkW(pMP, 1));
+                    vfInvS2Mono.push_back(invSigma2);
                 }
                 else 
                 {
@@ -1016,7 +1032,7 @@ int Optimizer::PoseOptimization(Frame *pFrame)
                     e->setMeasurement(obs);
                     const float invSigma2 = pFrame->mvInvLevelSigma2[kpUn.octave];
 
-                    e->setInformation(Eigen::Matrix2d::Identity() * invSigma2);
+                    e->setInformation(Eigen::Matrix2d::Identity() * invSigma2 * LandmarkW(pMP, 1));
 
                     e->setRobustKernel(MakePoseKernel(dcfg, deltaMono));
 
@@ -1029,6 +1045,8 @@ int Optimizer::PoseOptimization(Frame *pFrame)
 
                     vpEdgesMono_FHR.push_back(e);
                     vnIndexEdgeRight.push_back(i);
+                    vfWFHR.push_back(LandmarkW(pMP, 1));
+                    vfInvS2FHR.push_back(invSigma2);
                 }
             }
         }
@@ -1076,7 +1094,7 @@ int Optimizer::PoseOptimization(Frame *pFrame)
                 const float final_w = semantic_w * geo_w;
 
                 const float invSigma2 = pFrame->mvInvLevelSigma2[pFrame->mvKeysUn[idx].octave];
-                e->setInformation(Eigen::Matrix3d::Identity() * invSigma2 * final_w);
+                e->setInformation(Eigen::Matrix3d::Identity() * invSigma2 * final_w * vfWStereo[i]);
 
                 if(dcfg.verbose && i < 5)
                 {
@@ -1103,7 +1121,7 @@ int Optimizer::PoseOptimization(Frame *pFrame)
                 e->computeError();
             }
 
-            const float chi2 = e->chi2();
+            const float chi2 = bLmW ? static_cast<float>(vfInvS2Mono[i] * e->error().squaredNorm()) : static_cast<float>(e->chi2());
 
             if(bNoRejectThisRound)
             {
@@ -1137,7 +1155,7 @@ int Optimizer::PoseOptimization(Frame *pFrame)
                 e->computeError();
             }
 
-            const float chi2 = e->chi2();
+            const float chi2 = bLmW ? static_cast<float>(vfInvS2FHR[i] * e->error().squaredNorm()) : static_cast<float>(e->chi2());
 
             if(bNoRejectThisRound)
             {
@@ -1423,6 +1441,8 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
 
     const float thHuberMono = sqrt(5.991);
     const float thHuberStereo = sqrt(7.815);
+    // Stage 1: landmark weight per edge; the outlier tests below use the unweighted cost (chi2 / w)
+    vector<float> vfLWMono, vfLWStereo, vfLWBody;
 
     int nPoints = 0;
 
@@ -1463,7 +1483,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
                     e->setVertex(1, dynamic_cast<g2o::OptimizableGraph::Vertex*>(optimizer.vertex(pKFi->mnId)));
                     e->setMeasurement(obs);
                     const float &invSigma2 = pKFi->mvInvLevelSigma2[kpUn.octave];
-                    e->setInformation(Eigen::Matrix2d::Identity()*invSigma2);
+                    e->setInformation(Eigen::Matrix2d::Identity()*invSigma2*LandmarkW(pMP, 2));
 
                     g2o::RobustKernelHuber* rk = new g2o::RobustKernelHuber;
                     e->setRobustKernel(rk);
@@ -1475,6 +1495,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
                     vpEdgesMono.push_back(e);
                     vpEdgeKFMono.push_back(pKFi);
                     vpMapPointEdgeMono.push_back(pMP);
+                    vfLWMono.push_back(LandmarkW(pMP, 2));
 
                     nEdges++;
                 }
@@ -1491,7 +1512,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
                     e->setVertex(1, dynamic_cast<g2o::OptimizableGraph::Vertex*>(optimizer.vertex(pKFi->mnId)));
                     e->setMeasurement(obs);
                     const float &invSigma2 = pKFi->mvInvLevelSigma2[kpUn.octave];
-                    Eigen::Matrix3d Info = Eigen::Matrix3d::Identity()*invSigma2;
+                    Eigen::Matrix3d Info = Eigen::Matrix3d::Identity()*invSigma2*LandmarkW(pMP, 2);
                     e->setInformation(Info);
 
                     g2o::RobustKernelHuber* rk = new g2o::RobustKernelHuber;
@@ -1508,6 +1529,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
                     vpEdgesStereo.push_back(e);
                     vpEdgeKFStereo.push_back(pKFi);
                     vpMapPointEdgeStereo.push_back(pMP);
+                    vfLWStereo.push_back(LandmarkW(pMP, 2));
 
                     nEdges++;
                 }
@@ -1528,7 +1550,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
                         e->setVertex(1, dynamic_cast<g2o::OptimizableGraph::Vertex*>(optimizer.vertex(pKFi->mnId)));
                         e->setMeasurement(obs);
                         const float &invSigma2 = pKFi->mvInvLevelSigma2[kp.octave];
-                        e->setInformation(Eigen::Matrix2d::Identity()*invSigma2);
+                        e->setInformation(Eigen::Matrix2d::Identity()*invSigma2*LandmarkW(pMP, 2));
 
                         g2o::RobustKernelHuber* rk = new g2o::RobustKernelHuber;
                         e->setRobustKernel(rk);
@@ -1543,6 +1565,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
                         vpEdgesBody.push_back(e);
                         vpEdgeKFBody.push_back(pKFi);
                         vpMapPointEdgeBody.push_back(pMP);
+                    vfLWBody.push_back(LandmarkW(pMP, 2));
 
                         nEdges++;
                     }
@@ -1571,7 +1594,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
         if(pMP->isBad())
             continue;
 
-        if(e->chi2()>5.991 || !e->isDepthPositive())
+        if(e->chi2()/std::max(vfLWMono[i], 1e-6f)>5.991 || !e->isDepthPositive())
         {
             KeyFrame* pKFi = vpEdgeKFMono[i];
             vToErase.push_back(make_pair(pKFi,pMP));
@@ -1586,7 +1609,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
         if(pMP->isBad())
             continue;
 
-        if(e->chi2()>5.991 || !e->isDepthPositive())
+        if(e->chi2()/std::max(vfLWBody[i], 1e-6f)>5.991 || !e->isDepthPositive())
         {
             KeyFrame* pKFi = vpEdgeKFBody[i];
             vToErase.push_back(make_pair(pKFi,pMP));
@@ -1601,7 +1624,7 @@ void Optimizer::LocalBundleAdjustment(KeyFrame *pKF, bool* pbStopFlag, Map* pMap
         if(pMP->isBad())
             continue;
 
-        if(e->chi2()>7.815 || !e->isDepthPositive())
+        if(e->chi2()/std::max(vfLWStereo[i], 1e-6f)>7.815 || !e->isDepthPositive())
         {
             KeyFrame* pKFi = vpEdgeKFStereo[i];
             vToErase.push_back(make_pair(pKFi,pMP));
