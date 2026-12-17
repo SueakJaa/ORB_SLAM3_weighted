@@ -50,7 +50,7 @@ def main():
                 cond = [int(f(r, "kf_cond")) for r in kf]
                 ratio_only = sum((c & 8) and not (c & 16) for c in cond)
                 close_only = sum((c & 16) and not (c & 8) for c in cond)
-                both = sum((c & 8) and (c & 16) for c in cond)
+                both = sum(bool(c & 8) and bool(c & 16) for c in cond)
                 ir = lambda rs: med([f(r, "w_inl") / f(r, "w_ref") for r in rs if f(r, "w_ref") > 0])
                 print(f"{seq:26s} {var:12s} {run:6s} {len(kf):4d} {ratio_only:10d} {close_only:10d} {both:5d} | "
                       f"{'':22s}{ir(kf):8.2f} {med([f(r, 'w_tracked_close') for r in kf]):9.0f} "
