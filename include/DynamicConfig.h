@@ -171,6 +171,8 @@ struct DynamicConfig
     int         weightUse    = 15;      // DSLAM_WEIGHT_USE bits: 1 pose optimisation, 2 local BA, 4 keyframe decision,
                                         //   8 new map points
     float       weightAlpha  = 0.3f;    // DSLAM_WEIGHT_ALPHA: w <- (1-a) w + a (1-d)
+    float       weightAlphaDown = -1.0f; // DSLAM_WEIGHT_ALPHA_DOWN: a when trust falls (< 0: = ALPHA)
+    float       weightAlphaUp   = -1.0f; // DSLAM_WEIGHT_ALPHA_UP: a when trust rises (< 0: = ALPHA)
     float       weightOutside = 0.3f;   // DSLAM_WEIGHT_OUTSIDE: evidence outside masks = this x the point's own motion
     float       weightDetFull = 0.5f;   // DSLAM_WEIGHT_DET_FULL: detector score that counts as full evidence (weaker: less)
     float       weightMin    = 0.05f;   // DSLAM_WEIGHT_MIN: floor of the weight used by the optimisers (soft mode)
@@ -326,6 +328,8 @@ private:
         if(const char* s = std::getenv("DSLAM_WEIGHT"))             c.weightMode       = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_USE"))         c.weightUse        = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_ALPHA"))       c.weightAlpha      = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_ALPHA_DOWN"))  c.weightAlphaDown  = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_ALPHA_UP"))    c.weightAlphaUp    = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_OUTSIDE"))     c.weightOutside    = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_DET_FULL"))    c.weightDetFull    = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_MIN"))         c.weightMin        = std::stof(s);
@@ -378,7 +382,8 @@ private:
                   << "%, focus " << c.depthTrigFocus << ", persist " << c.depthTrigPersist << ", scale "
                   << c.depthTrigScale << ", win " << c.depthTrigWin << ", k " << c.depthTrigK << ", pose "
                   << c.depthTrigPose << ", dilate " << c.depthTrigDilate << ", track " << c.depthTrigTrack << ")"
-                  << " weight=" << c.weightMode << "(use " << c.weightUse << ", alpha " << c.weightAlpha << ", outside "
+                  << " weight=" << c.weightMode << "(use " << c.weightUse << ", alpha " << c.weightAlpha << " (down " << c.weightAlphaDown << ", up "
+                  << c.weightAlphaUp << "), outside "
                   << c.weightOutside << ", det_full " << c.weightDetFull << ", min " << c.weightMin << ", new_thr " << c.weightNewThr << ", span "
                   << c.weightSpan << ", region_pts " << c.weightRegionPts << ", region_keep " << c.weightRegionKeep
                   << ", cap " << c.weightCap << ", cap_on " << c.weightCapOn << ", cap_hold " << c.weightCapHold << ")"

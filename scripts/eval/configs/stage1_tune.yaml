@@ -1,0 +1,41 @@
+# Stage 1 (17-18 Dec): two fixes after stage1_softcap_tum (soft + cap failed walking_halfsphere 7/10; hard + cap
+# failed fr1_room 7/10). Development data (TUM), the five sequences that showed problems, 10 runs.
+#   HARD_CAP_F     hard weights, now 1 or the floor 0.05 (was 0: points seen only through weight-0 observations
+#                  are unconstrained in local BA)
+#   SOFT_ASYM_CAP  soft weights that lose trust fast (alpha 0.6) and regain it slowly (0.1), and no new map
+#                  points above evidence 0.3 (was 0.5)
+# Rule (fixed before the run): a variant passes if, on these five sequences, it is not significantly worse than
+# GEOK2Z_MF_PAR_TRT (thesis_z) after Holm and has no sequence with >= 2 extra failures of 10. A passing variant
+# then gets the full development evaluation (12 TUM + 5 Bonn development sequences).
+name: stage1_tune
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: SOFT_ASYM_CAP
+variants:
+  HARD_CAP_F:    {DSLAM_WEIGHT: 2, DSLAM_WEIGHT_CAP: 10, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                  DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  SOFT_ASYM_CAP: {DSLAM_WEIGHT: 1, DSLAM_WEIGHT_ALPHA_DOWN: 0.6, DSLAM_WEIGHT_ALPHA_UP: 0.1, DSLAM_WEIGHT_NEW_THR: 0.3,
+                  DSLAM_WEIGHT_CAP: 10, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                  DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+sequences:
+  - freiburg3_walking_halfsphere
+  - freiburg3_walking_rpy
+  - freiburg3_walking_static
+  - freiburg3_sitting_xyz
+  - freiburg1_room

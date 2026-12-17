@@ -26,12 +26,13 @@ namespace LandmarkWeight
     float Evidence(bool inMask, float det, float motion, float regionMotion);
 
     // New weight from the old one and this observation's evidence.
-    //   soft: running average  w <- (1 - alpha) w + alpha (1 - d)
+    //   soft: running average  w <- w + a ((1 - d) - w), a = alpha, or alpha_down / alpha_up when set
+    //         (lose trust fast, regain it slowly)
     //   hard: w <- 0 if d > new_thr, else 1   (the "hard removal" ablation)
     float Update(float w, float d);
 
-    // Weight used inside the optimisers: soft mode keeps a floor (weight_min) so the problem stays well
-    // conditioned; hard mode uses 0/1 (a weight-0 edge pulls nothing).
+    // Weight used inside the optimisers: never below the floor (weight_min), in both modes, so every map point
+    // keeps some information in bundle adjustment; hard mode uses 1 or the floor.
     float Effective(float w);
 
     // Weight a new map point starts with, from the evidence at its keypoint(s).
