@@ -1,0 +1,44 @@
+# Stage 1 (17 Dec): soft keyframe cap. stage1_weights_kfdiag showed ORB-SLAM3's close-point rule asks for a
+# keyframe on most frames when people hide the near background, weighted or not. The cap (at most one keyframe
+# per 10 frames) is now switched on by the weights' own region-motion value (>= 0.3, held 30 frames) instead of
+# the YOLO + z-test switch. DSLAM_DIAG=1: python3 scripts/eval/kf_reasons.py <this config>
+#   YE26_SOFT_CAP  soft weights + soft cap (no switch, no box map filter)
+#   YE26_HARD_CAP  hard 0/1 weights + soft cap (ablation: same everything, hard weights)
+#   YE26_SOFT_SW   soft weights + the old switch (reference)
+name: stage1_softcap_smoke
+runs: 2
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 1
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: YE26_SOFT_CAP
+variants:
+  YE26_SOFT_CAP: {DSLAM_WEIGHT: 1, DSLAM_WEIGHT_CAP: 10, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                  DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  YE26_HARD_CAP: {DSLAM_WEIGHT: 2, DSLAM_WEIGHT_CAP: 10, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                  DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  YE26_SOFT_SW:  {DSLAM_WEIGHT: 1, DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10,
+                 DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150,
+                 DSLAM_KF_SWITCH_GEO_MINCONF: 2,
+                 DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1,
+                 DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+sequences:
+  - freiburg3_walking_xyz
+  - freiburg3_walking_static
+  - freiburg3_walking_rpy
+  - freiburg3_sitting_static
+  - freiburg1_room

@@ -3508,6 +3508,19 @@ bool Tracking::NeedNewKeyFrame()
         }
     }
 
+    // Stage 1 soft cap (DSLAM_WEIGHT_CAP): the weights' own motion evidence turns the keyframe cap on, in place
+    // of the switch. ORB-SLAM3's close-point rule otherwise asks for a keyframe on most frames when people hide
+    // the near background (stage1_weights_kfdiag, 17 Dec).
+    {
+        const DynamicConfig& dc = DynamicConfig::Get();
+        if(dc.weightMode && dc.weightCap > 0 && static_cast<long>(mCurrentFrame.mnId) <= mnWeightCapUntil &&
+           mCurrentFrame.mnId < mnLastKeyFrameId + static_cast<unsigned int>(dc.weightCap))
+        {
+            mnWeightCapBlocked++;
+            return false;
+        }
+    }
+
     const int nKFs = mpAtlas->KeyFramesInMap();
 
     // Do not insert keyframes if not enough frames have passed from last relocalisation
@@ -4703,7 +4716,8 @@ void Tracking::PrintDynamicStats()
         std::cout << " weight_frames=" << mnWeightFrames
                   << " weight_mean_in_mask=" << (mnWeightIn ? mdWeightSumIn / mnWeightIn : -1.0)
                   << " weight_mean_outside=" << (mnWeightOut ? mdWeightSumOut / mnWeightOut : -1.0)
-                  << " weight_new_skipped=" << mnWeightNewSkipped;
+                  << " weight_new_skipped=" << mnWeightNewSkipped
+                  << " weight_cap_frames=" << mnWeightCapFrames << " weight_cap_blocked=" << mnWeightCapBlocked;
     std::cout << std::endl;
 }
 
@@ -4980,11 +4994,17 @@ void Tracking::UpdateLandmarkWeights()
     }
     else if(nBox == 0)
         mfRegionMotion *= dc.weightRegionKeep;   // nothing detected: fade out
+    if(dc.weightCap > 0 && mfRegionMotion >= dc.weightCapOn)
+        mnWeightCapUntil = static_cast<long>(F.mnId) + dc.weightCapHold;
+    if(dc.weightCap > 0 && static_cast<long>(F.mnId) <= mnWeightCapUntil)
+        mnWeightCapFrames++;
 
     // 2. per keypoint: detector score, own motion (reprojection cost with this frame's pose), evidence
     const Sophus::SE3f Tcw = F.GetPose();
     F.mvfDynEvid.assign(N, 0.0f);
     float fInlKF = 0.0f;
+    double lostTrust = 0.0;
+    int nTracked = 0;
     const bool bHaveConf = !F.mDynamicConfidence.empty();
     for(int i = 0; i < N; i++)
     {
@@ -5042,10 +5062,13 @@ void Tracking::UpdateLandmarkWeights()
 
         if(!F.mvbOutlier[i] && (mbOnlyTracking || pMP->Observations() > 0))
             fInlKF += LandmarkWeight::Effective(w);
+        lostTrust += 1.0 - w;
+        nTracked++;
         if(inMask) { mdWeightSumIn += w; mnWeightIn++; }
         else       { mdWeightSumOut += w; mnWeightOut++; }
     }
     mfMatchesInliersKFW = fInlKF;
+    mfDynShare = nTracked > 0 ? static_cast<float>(lostTrust / nTracked) : 0.0f;
     mnWeightFrames++;
 
     // 3. new map points (bit 8): no point where the evidence is high. Keep the map filter's own flags when it
@@ -5073,7 +5096,7 @@ void Tracking::WriteDiagLine(bool bNeedKF)
                     "inliers_in_box,inliers_track,inliers_kf,ref_matches,tracked_close,"
                     "nontracked_close,need_kf,kf_created,new_mp,new_mp_in_box,mp_filtered,dyn_map_frac,"
                     "map_points,map_keyframes,dt_largest,dt_streak,w_inl,w_ref,w_tracked_close,"
-                    "w_nontracked_close,kf_cond\n";
+                    "w_nontracked_close,kf_cond,region_motion,dyn_share\n";
     }
     mDiagOut << mCurrentFrame.mnId << ',' << std::fixed << std::setprecision(6) << mCurrentFrame.mTimeStamp << ','
              << static_cast<int>(mState) << ',' << std::setprecision(3) << mfYoloFrac << ','
@@ -5089,7 +5112,8 @@ void Tracking::WriteDiagLine(bool bNeedKF)
              << mpAtlas->MapPointsInMap() << ',' << mpAtlas->KeyFramesInMap() << ','
              << std::setprecision(4) << mfDepthTrigLargest << ',' << mnDepthTrigStreak << ','
              << std::setprecision(1) << mDiag.wInl << ',' << mDiag.wRef << ',' << mDiag.wTrackedClose << ','
-             << mDiag.wNonTrackedClose << ',' << mDiag.kfCond << '\n';
+             << mDiag.wNonTrackedClose << ',' << mDiag.kfCond << ',' << std::setprecision(3) << mfRegionMotion << ','
+             << mfDynShare << '\n';
 }
 
 } //namespace ORB_SLAM

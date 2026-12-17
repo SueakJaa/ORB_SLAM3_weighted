@@ -356,6 +356,9 @@ protected:
     // Stage 1 (DSLAM_WEIGHT, LandmarkWeight.h): per-landmark weights, updated after each pose
     void UpdateLandmarkWeights();
     float mfRegionMotion = 0.0f;      // running motion evidence of the detected region(s), 0..1
+    float mfDynShare = 0.0f;          // share of trust lost on tracked points this frame: sum(1-w)/n
+    long mnWeightCapUntil = -1;       // soft keyframe cap (DSLAM_WEIGHT_CAP) active up to this frame id
+    long mnWeightCapFrames = 0, mnWeightCapBlocked = 0;
     float mfMatchesInliersKFW = 0.0f; // weighted version of mnMatchesInliersKF (keyframe decision)
     long mnWeightFrames = 0, mnWeightNewSkipped = 0;
     double mdWeightSumIn = 0.0, mdWeightSumOut = 0.0;

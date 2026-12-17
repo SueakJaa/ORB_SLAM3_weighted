@@ -30,7 +30,7 @@ def main():
     root = os.path.join(os.path.expanduser(cfg["results_root"]), cfg["name"])
     print(f"{'sequence':26s} {'variant':12s} {'run':6s} {'KFs':>4s} {'ratio only':>10s} {'close only':>10s} "
           f"{'both':>5s} | at keyframes, median: {'inl/ref':>8s} {'trk close':>9s} {'untrk close':>11s} "
-          f"| other frames: {'inl/ref':>8s} {'trk close':>9s} {'untrk close':>11s}")
+          f"| other frames: {'inl/ref':>8s} {'trk close':>9s} {'untrk close':>11s} | {'motion med':>10s} {'>=0.3 %':>8s}")
     for seq in cfg["sequences"]:
         for var in cfg["variants"]:
             vd = os.path.join(root, seq, var)
@@ -55,7 +55,9 @@ def main():
                 print(f"{seq:26s} {var:12s} {run:6s} {len(kf):4d} {ratio_only:10d} {close_only:10d} {both:5d} | "
                       f"{'':22s}{ir(kf):8.2f} {med([f(r, 'w_tracked_close') for r in kf]):9.0f} "
                       f"{med([f(r, 'w_nontracked_close') for r in kf]):11.0f} | {'':14s}{ir(other):8.2f} "
-                      f"{med([f(r, 'w_tracked_close') for r in other]):9.0f} {med([f(r, 'w_nontracked_close') for r in other]):11.0f}")
+                      f"{med([f(r, 'w_tracked_close') for r in other]):9.0f} {med([f(r, 'w_nontracked_close') for r in other]):11.0f}"
+                      + (f" | {med([f(r, 'region_motion') for r in rows]):10.2f} "
+                         f"{100 * sum(f(r, 'region_motion') >= 0.3 for r in rows) / len(rows):8.1f}" if "region_motion" in rows[0] else ""))
 
 
 if __name__ == "__main__":

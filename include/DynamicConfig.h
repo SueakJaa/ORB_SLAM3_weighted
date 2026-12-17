@@ -178,6 +178,10 @@ struct DynamicConfig
     float       weightSpan   = 0.3f;    // DSLAM_WEIGHT_SPAN: region motion = (outliers in - out) / span, clipped to 0..1
     int         weightRegionPts = 10;   // DSLAM_WEIGHT_REGION_PTS: matched points needed in the region to measure it
     float       weightRegionKeep = 0.7f; // DSLAM_WEIGHT_REGION_KEEP: region motion running average (frame to frame)
+    int         weightCap    = 0;       // DSLAM_WEIGHT_CAP: soft keyframe cap, at most one keyframe per this many frames
+                                        //   while the weights see motion (0 = off). Replaces the switch's cap.
+    float       weightCapOn  = 0.3f;    // DSLAM_WEIGHT_CAP_ON: region motion at which the cap turns on
+    int         weightCapHold = 30;     // DSLAM_WEIGHT_CAP_HOLD: frames the cap stays on after the last such frame
     bool WeightOn(int bit) const { return weightMode != 0 && (weightUse & bit); }
     int         depthTrigGap = 10;      // DSLAM_DEPTH_TRIG_GAP: frames back (1/3 s at 30 Hz)
     float       depthTrigArea = 3.0f;   // DSLAM_DEPTH_TRIG_AREA: largest region, % of valid pixels
@@ -329,6 +333,9 @@ private:
         if(const char* s = std::getenv("DSLAM_WEIGHT_SPAN"))        c.weightSpan       = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_REGION_PTS"))  c.weightRegionPts  = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_REGION_KEEP")) c.weightRegionKeep = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_CAP"))         c.weightCap        = std::atoi(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_ON"))      c.weightCapOn      = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_HOLD"))    c.weightCapHold    = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_DEPTH_TRIG_GAP"))     c.depthTrigGap     = std::max(1, std::atoi(s));
         if(const char* s = std::getenv("DSLAM_DEPTH_TRIG_AREA"))    c.depthTrigArea    = std::stof(s);
         if(const char* s = std::getenv("DSLAM_DEPTH_TRIG_FOCUS"))   c.depthTrigFocus   = std::stof(s);
@@ -373,7 +380,8 @@ private:
                   << c.depthTrigPose << ", dilate " << c.depthTrigDilate << ", track " << c.depthTrigTrack << ")"
                   << " weight=" << c.weightMode << "(use " << c.weightUse << ", alpha " << c.weightAlpha << ", outside "
                   << c.weightOutside << ", det_full " << c.weightDetFull << ", min " << c.weightMin << ", new_thr " << c.weightNewThr << ", span "
-                  << c.weightSpan << ", region_pts " << c.weightRegionPts << ", region_keep " << c.weightRegionKeep << ")"
+                  << c.weightSpan << ", region_pts " << c.weightRegionPts << ", region_keep " << c.weightRegionKeep
+                  << ", cap " << c.weightCap << ", cap_on " << c.weightCapOn << ", cap_hold " << c.weightCapHold << ")"
                   << std::endl;
         return c;
     }
