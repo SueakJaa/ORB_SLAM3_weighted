@@ -3562,9 +3562,11 @@ bool Tracking::NeedNewKeyFrame()
                 else
                 {
                     nNonTrackedClose++;
-                    // a lost point that was believed dynamic is no reason for a new keyframe
+                    // a lost point that was believed dynamic, or a keypoint on a moving object (where no map point
+                    // is created), is no reason for a new keyframe: count it by how static it looks
                     if(bWKF) fNonTrackedClose += mCurrentFrame.mvpMapPoints[i]
-                        ? LandmarkWeight::Effective(mCurrentFrame.mvpMapPoints[i]->GetStaticWeight()) : 1.0f;
+                        ? LandmarkWeight::Effective(mCurrentFrame.mvpMapPoints[i]->GetStaticWeight())
+                        : 1.0f - mCurrentFrame.DynEvid(i);
                 }
 
             }

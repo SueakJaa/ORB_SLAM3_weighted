@@ -1,0 +1,36 @@
+# Stage 1, step 4-5 (17 Dec): soft per-landmark weights (src/LandmarkWeight.cc) with YOLOE-26S.
+# smoke test 2 (17 Dec): after the keyframe-decision fix (keypoints on moving objects no longer count as
+# 'untracked close points'). DSLAM_DIAG=1: keyframes per run via compare_switch.py
+name: stage1_weights_smoke2
+runs: 2
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 1
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: YE26_SOFT
+variants:
+  # soft per-landmark weights, NO switch (no keyframe cap, no map filter): weights used in pose optimisation,
+  # local BA, the keyframe decision and new map points (DSLAM_WEIGHT_USE=15)
+  YE26_SOFT:    {DSLAM_WEIGHT: 1, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                 DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  # same, hard 0/1 weights (the "hard removal" side of the ablation, same detector and evidence)
+  YE26_HARD:    {DSLAM_WEIGHT: 2, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                 DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_MODEL: /home/shirt/yoloe_models/yoloe-26s-seg.onnx,
+                 DSLAM_YOLO_TRT: /home/shirt/yoloe_models/yoloe-26s-seg_fp32.engine}
+  # soft weights on top of the switch (extra ablation row)
+sequences:
+  - freiburg3_walking_xyz
+  - freiburg3_walking_static
+  - freiburg3_sitting_static
