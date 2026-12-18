@@ -1,0 +1,63 @@
+# Stage 1 (18 Dec): the full development picture for the soft-weight ablation. No tuning: OLD_W3 exactly as in
+# stage1_hybrid (old method GEOK2Z_MF_PAR_TRT + soft weights in pose optimisation and local BA).
+# Decision already made (stage1_hybrid, stage1_hybrid_sw): the old method stays the main result; OLD_W3 is reported
+# as a trade (better on walking, ~1 mm worse on sitting_xyz, where static points keep only ~0.81 weight on average).
+# This run only fills the table: 12 TUM sequences + the 5 Bonn development sequences (never the Bonn test set).
+# The 5 TUM sequences already run in stage1_hybrid are copied first, so 120 new runs. From ~/ORB_SLAM3:
+#   for s in results/stage1_hybrid/freiburg*; do q=$(basename $s); mkdir -p results/stage1_full_w3/$q
+#     cp -rn $s/OLD_W3 results/stage1_full_w3/$q/; done
+name: stage1_full_w3
+bonn_gt: bonn_tm
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+  DSLAM_KF_SWITCH: 1
+  DSLAM_KF_MIN_GAP: 10
+  DSLAM_KF_SWITCH_GEO: 0.3
+  DSLAM_KF_SWITCH_GEO_Z: 3.09
+  DSLAM_KF_SWITCH_GEO_KEEP: 150
+  DSLAM_KF_SWITCH_GEO_MINCONF: 2
+  DSLAM_MAP_FILTER: 2
+  DSLAM_MAP_FILTER_DEPTH: 0.5
+  DSLAM_MAP_FILTER_SITES: 3
+  DSLAM_MAP_FILTER_INIT: -1
+  DSLAM_YOLO_PARALLEL: 1
+  DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine
+  DSLAM_WEIGHT: 1
+  DSLAM_WEIGHT_ALPHA_DOWN: 0.6
+  DSLAM_WEIGHT_ALPHA_UP: 0.1
+  DSLAM_WEIGHT_CAP: 0
+
+baseline: OLD_W3
+variants:
+  OLD_W3: {DSLAM_WEIGHT_USE: 3}
+sequences:
+  - freiburg3_walking_xyz
+  - freiburg3_walking_static
+  - freiburg3_walking_halfsphere
+  - freiburg3_walking_rpy
+  - freiburg3_sitting_xyz
+  - freiburg3_sitting_static
+  - freiburg3_sitting_halfsphere
+  - freiburg2_desk_with_person
+  - freiburg1_room
+  - freiburg1_desk
+  - freiburg1_desk2
+  - freiburg1_360
+  - bonn_crowd3
+  - bonn_synchronous2
+  - bonn_moving_obstructing_box2
+  - bonn_placing_obstructing_box
+  - bonn_removing_obstructing_box
