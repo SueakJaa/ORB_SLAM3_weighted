@@ -4999,6 +4999,10 @@ void Tracking::UpdateLandmarkWeights()
     if(dc.weightCap > 0 && static_cast<long>(F.mnId) <= mnWeightCapUntil)
         mnWeightCapFrames++;
 
+    // region motion given to the evidence: the running value, or the geometric switch's own decision
+    //   (z-test on outlier shares; a seated, still person keeps it off, so only per-point motion counts)
+    const float fRegion = dc.weightRegionSrc == 1 ? (mbKfRuleActive ? 1.0f : 0.0f) : mfRegionMotion;
+
     // 2. per keypoint: detector score, own motion (reprojection cost with this frame's pose), evidence
     const Sophus::SE3f Tcw = F.GetPose();
     F.mvfDynEvid.assign(N, 0.0f);
@@ -5023,7 +5027,7 @@ void Tracking::UpdateLandmarkWeights()
         if(!pMP || pMP->isBad())
         {
             // no map point yet: only the region can say it moves (used if a new point is created here)
-            F.mvfDynEvid[i] = LandmarkWeight::Evidence(inMask, det, 0.0f, mfRegionMotion);
+            F.mvfDynEvid[i] = LandmarkWeight::Evidence(inMask, det, 0.0f, fRegion);
             continue;
         }
 
@@ -5055,7 +5059,7 @@ void Tracking::UpdateLandmarkWeights()
             }
         }
 
-        const float d = LandmarkWeight::Evidence(inMask, det, motion, mfRegionMotion);
+        const float d = LandmarkWeight::Evidence(inMask, det, motion, fRegion);
         F.mvfDynEvid[i] = d;
         const float w = LandmarkWeight::Update(pMP->GetStaticWeight(), d);
         pMP->SetStaticWeight(w);

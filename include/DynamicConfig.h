@@ -180,6 +180,8 @@ struct DynamicConfig
     float       weightSpan   = 0.3f;    // DSLAM_WEIGHT_SPAN: region motion = (outliers in - out) / span, clipped to 0..1
     int         weightRegionPts = 10;   // DSLAM_WEIGHT_REGION_PTS: matched points needed in the region to measure it
     float       weightRegionKeep = 0.7f; // DSLAM_WEIGHT_REGION_KEEP: region motion running average (frame to frame)
+    int         weightRegionSrc  = 0;    // DSLAM_WEIGHT_REGION_SRC: region motion used in the evidence: 0 running
+                                         // outlier-share value, 1 the geometric switch (z-test) state (1 on, 0 off)
     int         weightCap    = 0;       // DSLAM_WEIGHT_CAP: soft keyframe cap, at most one keyframe per this many frames
                                         //   while the weights see motion (0 = off). Replaces the switch's cap.
     float       weightCapOn  = 0.3f;    // DSLAM_WEIGHT_CAP_ON: region motion at which the cap turns on
@@ -337,6 +339,7 @@ private:
         if(const char* s = std::getenv("DSLAM_WEIGHT_SPAN"))        c.weightSpan       = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_REGION_PTS"))  c.weightRegionPts  = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_REGION_KEEP")) c.weightRegionKeep = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_WEIGHT_REGION_SRC"))  c.weightRegionSrc  = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP"))         c.weightCap        = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_ON"))      c.weightCapOn      = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_HOLD"))    c.weightCapHold    = std::atoi(s);
@@ -385,7 +388,7 @@ private:
                   << " weight=" << c.weightMode << "(use " << c.weightUse << ", alpha " << c.weightAlpha << " (down " << c.weightAlphaDown << ", up "
                   << c.weightAlphaUp << "), outside "
                   << c.weightOutside << ", det_full " << c.weightDetFull << ", min " << c.weightMin << ", new_thr " << c.weightNewThr << ", span "
-                  << c.weightSpan << ", region_pts " << c.weightRegionPts << ", region_keep " << c.weightRegionKeep
+                  << c.weightSpan << ", region_pts " << c.weightRegionPts << ", region_keep " << c.weightRegionKeep << ", region_src " << c.weightRegionSrc
                   << ", cap " << c.weightCap << ", cap_on " << c.weightCapOn << ", cap_hold " << c.weightCapHold << ")"
                   << std::endl;
         return c;
