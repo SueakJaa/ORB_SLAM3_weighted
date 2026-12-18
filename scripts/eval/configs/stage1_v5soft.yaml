@@ -1,0 +1,36 @@
+# Stage 1 (18 Dec): detector or weights? Every YOLOE variant (switch, soft, hard, cap) is ~7 mm worse than the old
+# version on walking_halfsphere and ~1 mm on sitting_xyz. Same soft weights as SOFT_ASYM_CAP (stage1_tune), with
+# the OLD detector (YOLOv5n, TensorRT, parallel). Development data, same five sequences, 10 runs.
+# Rule (fixed before the run): passes if not significantly worse than GEOK2Z_MF_PAR_TRT (thesis_z) on any of the
+# five after Holm, and no sequence with >= 2 extra failures of 10
+#   passes -> the weight design works; the remaining gap is YOLOE. Stage 1 method = soft weights (+ soft cap)
+#             replacing the switch; YOLOE reported as an open-vocabulary option with its measured cost
+#   fails in the same places -> the weights themselves cost there; report the trade
+name: stage1_v5soft
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: V5_SOFT_ASYM_CAP
+variants:
+  V5_SOFT_ASYM_CAP: {DSLAM_WEIGHT: 1, DSLAM_WEIGHT_ALPHA_DOWN: 0.6, DSLAM_WEIGHT_ALPHA_UP: 0.1, DSLAM_WEIGHT_NEW_THR: 0.3,
+                     DSLAM_WEIGHT_CAP: 10, DSLAM_KF_SWITCH: 0, DSLAM_KF_MIN_GAP: 0, DSLAM_MAP_FILTER: 0,
+                     DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine}
+sequences:
+  - freiburg3_walking_halfsphere
+  - freiburg3_walking_rpy
+  - freiburg3_walking_static
+  - freiburg3_sitting_xyz
+  - freiburg1_room
