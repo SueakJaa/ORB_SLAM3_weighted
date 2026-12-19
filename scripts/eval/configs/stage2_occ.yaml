@@ -1,0 +1,58 @@
+# Stage 2, step 0b (19 Dec): what breaks moving_obstructing_box2 once box points are removed (stage2_obj0)?
+# stage2_obj0 / OBJ_HARD: 0.196 m (old method 0.643 m), but only 76 % of frames tracked: when the box fills the view no
+# point is left, tracking is lost, and the log (run_01) shows ORB-SLAM3 (a) gives up on the old map after 3 s and
+# starts a new one, which is placed ~0.9 m wrong (10-13 s), and (b) starts maps from views that are almost all box:
+# "New Map created with 0 / 6 / 16 points", each reset at once.
+# OBJ_INIT = OBJ_HARD + no map from a view with < 500 keypoints with depth outside object masks (fixes b)
+# OBJ_OCC  = OBJ_INIT + a frame with >= 50 % of its keypoints on objects is "blocked"; while lost, the 3 s before a
+#            new map is started count from the last blocked frame, so relocalisation in the old map keeps being
+#            tried until the room has been visible for 3 s (fixes a)
+# Same five Bonn development sequences, 10 runs.
+# Rule (fixed before the run): OBJ_OCC passes if its ATE on moving_obstructing_box2 is significantly lower than
+# OBJ_HARD's (Holm over the 5 sequences) and it is not significantly worse than OBJ_HARD on any of the 5.
+#   passes -> occlusion handling is part of Stage 2; next the persistence beliefs (keep static cardboard)
+#   fails  -> report; check with ate_over_time.py whether the gaps are still placed wrong
+name: stage2_occ
+bonn_gt: bonn_tm
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: OBJ_OCC
+variants:
+  OBJ_INIT: {DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10,
+             DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150,
+             DSLAM_KF_SWITCH_GEO_MINCONF: 2,
+             DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1,
+             DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine,
+             DSLAM_OBJ: 1, DSLAM_OBJ_MODEL: /home/shirt/yoloe_models/box/yoloe-26s-seg.onnx,
+             DSLAM_OBJ_TRT: /home/shirt/yoloe_models/box/yoloe-26s-seg_fp32.engine,
+             DSLAM_OBJ_CONF: 0.15, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5,
+             DSLAM_OBJ_INIT_MIN: 500}
+  OBJ_OCC: {DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10,
+             DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150,
+             DSLAM_KF_SWITCH_GEO_MINCONF: 2,
+             DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1,
+             DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine,
+             DSLAM_OBJ: 1, DSLAM_OBJ_MODEL: /home/shirt/yoloe_models/box/yoloe-26s-seg.onnx,
+             DSLAM_OBJ_TRT: /home/shirt/yoloe_models/box/yoloe-26s-seg_fp32.engine,
+             DSLAM_OBJ_CONF: 0.15, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5,
+             DSLAM_OBJ_INIT_MIN: 500, DSLAM_OBJ_BLOCK: 0.5}
+sequences:
+  - bonn_moving_obstructing_box2
+  - bonn_placing_obstructing_box
+  - bonn_removing_obstructing_box
+  - bonn_crowd3
+  - bonn_synchronous2

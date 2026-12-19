@@ -1657,6 +1657,12 @@ Sophus::SE3f Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, co
         for(int i = 0; i < mCurrentFrame.N; i++) if(mCurrentFrame.IsObj(i)) n++;
         if(n > 0) mnObjFramesWithPts++;
         mdObjPtsTotal += n;
+        const float blk = DynamicConfig::Get().objBlock;
+        if(blk > 0.0f && mCurrentFrame.N > 0 && n >= blk * mCurrentFrame.N)
+        {
+            mdObjLastBlockedT = mCurrentFrame.mTimeStamp;
+            mnObjBlockedFrames++;
+        }
     }
 
     // ===== DSLAM_DEPTH_TRIG (Item B): moving region from depth, no YOLO =====
@@ -2176,7 +2182,16 @@ void Tracking::Track()
                         bOK = Relocalization();
                         //std::cout << "mCurrentFrame.mTimeStamp:" << to_string(mCurrentFrame.mTimeStamp) << std::endl;
                         //std::cout << "mTimeStampLost:" << to_string(mTimeStampLost) << std::endl;
-                        if(mCurrentFrame.mTimeStamp-mTimeStampLost>3.0f && !bOK)
+                        // DSLAM_OBJ_BLOCK: while the view is blocked by an object, wait; the 3 s count from the
+                        // last blocked frame, so the old map can be found again once the room is visible
+                        double tRef = mTimeStampLost;
+                        if(DynamicConfig::Get().objBlock > 0.0f && mdObjLastBlockedT > tRef)
+                        {
+                            tRef = mdObjLastBlockedT;
+                            if(!bOK && mCurrentFrame.mTimeStamp-mTimeStampLost>3.0f)
+                                mnObjLostHeld++;
+                        }
+                        if(mCurrentFrame.mTimeStamp-tRef>3.0f && !bOK)
                         {
                             mState = LOST;
                             Verbose::PrintMess("Track Lost...", Verbose::VERBOSITY_NORMAL);
@@ -2524,6 +2539,19 @@ void Tracking::Track()
 
 void Tracking::StereoInitialization()
 {
+    // DSLAM_OBJ_INIT_MIN: no map from a view that is mostly a movable object (it would hold almost no points)
+    if(DynamicConfig::Get().objInitMin > 0 && !mCurrentFrame.mvbObj.empty())
+    {
+        int nFree = 0;
+        for(int i = 0; i < mCurrentFrame.N; i++)
+            if(mCurrentFrame.mvDepth[i] > 0 && !mCurrentFrame.IsObj(i))
+                nFree++;
+        if(nFree < DynamicConfig::Get().objInitMin)
+        {
+            mnObjInitRefused++;
+            return;
+        }
+    }
     if(mCurrentFrame.N>500)
     {
         if (mSensor == System::IMU_STEREO || mSensor == System::IMU_RGBD)
@@ -4746,7 +4774,9 @@ void Tracking::PrintDynamicStats()
         std::cout << " obj_runs=" << mnObjRuns << " obj_runs_with_det=" << mnObjRunsWithDet
                   << " obj_mean_ms=" << (mnObjRuns ? mdObjMsTotal / mnObjRuns : 0.0)
                   << " obj_frames_with_pts=" << mnObjFramesWithPts
-                  << " obj_mean_pts=" << (mnObjFrame ? mdObjPtsTotal / mnObjFrame : 0.0);
+                  << " obj_mean_pts=" << (mnObjFrame ? mdObjPtsTotal / mnObjFrame : 0.0)
+                  << " obj_blocked_frames=" << mnObjBlockedFrames << " obj_lost_held=" << mnObjLostHeld
+                  << " obj_init_refused=" << mnObjInitRefused;
     if(c.kfSwitch && mnSwFrames > 0)
         std::cout << " switch_on_frames=" << mnSwActive
                   << " (" << 100.0 * mnSwActive / mnSwFrames << " %)";

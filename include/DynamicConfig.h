@@ -196,6 +196,11 @@ struct DynamicConfig
     float       objConf   = 0.4f;       // DSLAM_OBJ_CONF: its score threshold
     int         objEvery  = 1;          // DSLAM_OBJ_EVERY: run it every N frames; the last mask is kept in between
     int         objDilate = 0;          // DSLAM_OBJ_DILATE: grow the object mask by this many pixels
+    int         objInitMin = 0;         // DSLAM_OBJ_INIT_MIN: start a map (first or after a reset) only when at
+                                        //   least this many keypoints with depth lie outside object masks (0 = off)
+    float       objBlock   = 0.0f;      // DSLAM_OBJ_BLOCK: a frame is "blocked" when this share of its keypoints is
+                                        //   on objects (0 = off). While lost, the 3 s before a new map is started
+                                        //   count from the last blocked frame, so the old map can be found again
     int         depthTrigGap = 10;      // DSLAM_DEPTH_TRIG_GAP: frames back (1/3 s at 30 Hz)
     float       depthTrigArea = 3.0f;   // DSLAM_DEPTH_TRIG_AREA: largest region, % of valid pixels
     float       depthTrigFocus = 0.5f;  // DSLAM_DEPTH_TRIG_FOCUS: largest region / all disagreeing pixels
@@ -355,6 +360,8 @@ private:
         if(const char* s = std::getenv("DSLAM_OBJ_CONF"))    c.objConf   = std::stof(s);
         if(const char* s = std::getenv("DSLAM_OBJ_EVERY"))   c.objEvery  = std::max(1, std::atoi(s));
         if(const char* s = std::getenv("DSLAM_OBJ_DILATE"))  c.objDilate = std::max(0, std::atoi(s));
+        if(const char* s = std::getenv("DSLAM_OBJ_INIT_MIN")) c.objInitMin = std::max(0, std::atoi(s));
+        if(const char* s = std::getenv("DSLAM_OBJ_BLOCK"))    c.objBlock   = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP"))         c.weightCap        = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_ON"))      c.weightCapOn      = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_HOLD"))    c.weightCapHold    = std::atoi(s);
@@ -407,7 +414,7 @@ private:
                   << ", cap " << c.weightCap << ", cap_on " << c.weightCapOn << ", cap_hold " << c.weightCapHold << ")"
                   << " obj=" << c.objMode << "(model " << (c.objModel.empty() ? "-" : c.objModel) << ", trt "
                   << (c.objTrt.empty() ? "-" : c.objTrt) << ", conf " << c.objConf << ", every " << c.objEvery
-                  << ", dilate " << c.objDilate << ")"
+                  << ", dilate " << c.objDilate << ", init_min " << c.objInitMin << ", block " << c.objBlock << ")"
                   << std::endl;
         return c;
     }

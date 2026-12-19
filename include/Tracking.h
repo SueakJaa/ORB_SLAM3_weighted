@@ -169,6 +169,8 @@ public:
     cv::Mat mObjConf;
     long mnObjFrame = 0, mnObjRuns = 0, mnObjRunsWithDet = 0, mnObjFramesWithPts = 0;
     double mdObjMsTotal = 0.0, mdObjPtsTotal = 0.0;
+    double mdObjLastBlockedT = -1.0;                 // time stamp of the last blocked frame (DSLAM_OBJ_BLOCK)
+    long mnObjBlockedFrames = 0, mnObjLostHeld = 0, mnObjInitRefused = 0;
     // Current Frame
     Frame mCurrentFrame;
     Frame mLastFrame;
