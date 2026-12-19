@@ -911,6 +911,12 @@ int Optimizer::PoseOptimization(Frame *pFrame)
     for(int i=0; i<N; i++)
     {
         MapPoint* pMP = pFrame->mvpMapPoints[i];
+        // DSLAM_OBJ: points on movable objects do not constrain the pose (outliers, so tracking drops them)
+        if(pMP && dcfg.objMode && pFrame->IsObj(i))
+        {
+            pFrame->mvbOutlier[i] = true;
+            continue;
+        }
         if(pMP)
         {
             //Conventional SLAM

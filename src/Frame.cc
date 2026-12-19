@@ -79,6 +79,7 @@ Frame::Frame(const Frame &frame)
     mvbDynamic         = frame.mvbDynamic;
     mvbDynamicMap      = frame.mvbDynamicMap;
     mvfDynEvid         = frame.mvfDynEvid;
+    mvbObj             = frame.mvbObj;
     mvbIgnoreTrack     = frame.mvbIgnoreTrack;
 
     for(int i=0;i<FRAME_GRID_COLS;i++)
@@ -1279,6 +1280,22 @@ void Frame::ComputeDynamicFlags()
         if(x < 0 || y < 0 || x >= mDynamicConfidence.cols || y >= mDynamicConfidence.rows)
             continue;
         mvbDynamic[i] = mDynamicConfidence.at<float>(y, x) > 0.0f;
+    }
+}
+
+void Frame::ComputeObjFlags(const cv::Mat& objConf)
+{
+    mvbObj.assign(N, false);
+    if(objConf.empty())
+        return;
+    for(int i = 0; i < N; i++)
+    {
+        const cv::KeyPoint &kp = (Nleft == -1 || i < Nleft) ? mvKeys[i] : mvKeysRight[i - Nleft];
+        const int x = static_cast<int>(kp.pt.x);
+        const int y = static_cast<int>(kp.pt.y);
+        if(x < 0 || y < 0 || x >= objConf.cols || y >= objConf.rows)
+            continue;
+        mvbObj[i] = objConf.at<float>(y, x) > 0.0f;
     }
 }
 

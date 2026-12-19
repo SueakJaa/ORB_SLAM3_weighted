@@ -7,10 +7,17 @@
 #include <algorithm>
 
 YOLOdetector::YOLOdetector()
+    : YOLOdetector(ORB_SLAM3::DynamicConfig::Get().yoloModel, ORB_SLAM3::DynamicConfig::Get().yoloTrt,
+                   ORB_SLAM3::DynamicConfig::Get().yoloConf)
 {
-    if(!LoadModel(ORB_SLAM3::DynamicConfig::Get().yoloModel))
+}
+
+YOLOdetector::YOLOdetector(const std::string& modelPath, const std::string& trtPath, float conf)
+    : mTrtPath(trtPath), mfConf(conf)
+{
+    if(!LoadModel(modelPath))
     {
-        std::cerr << "FATAL: YOLO model not loaded!" << std::endl;
+        std::cerr << "FATAL: YOLO model not loaded! (" << modelPath << ")" << std::endl;
     }
 }
 
@@ -66,7 +73,7 @@ bool YOLOdetector::LoadModel(const std::string &modelPath)
     }
     mbGpu = useGpu;
     // TensorRT (optional): only the network runs there; pre- and post-processing are the same code as below
-    const std::string trtPath = ORB_SLAM3::DynamicConfig::Get().yoloTrt;
+    const std::string trtPath = mTrtPath;
     if(!trtPath.empty())
     {
         mbTrt = mTrt.Load(trtPath);
@@ -338,7 +345,7 @@ cv::Mat YOLOdetector::Infer(const cv::Mat &image)
     mnLastDetections = 0;
     mvLastBoxes.clear();
 
-    const float confThreshold = ORB_SLAM3::DynamicConfig::Get().yoloConf;
+    const float confThreshold = mfConf;
     const float shrink = 0.8f;  // boxes shrunk to 80% before building the confidence map
 
     for(int i = 0; i < num_detections; i++)
@@ -531,7 +538,7 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
         else
             for(int c = 0; c < nc; c++)
                 if(at(4 + c, i) > best) { best = at(4 + c, i); bestC = c; }
-        if(best < cfg.yoloConf) continue;
+        if(best < mfConf) continue;
         const float cx = e2e ? 0.5f * (at(0, i) + at(2, i)) : at(0, i);
         const float cy = e2e ? 0.5f * (at(1, i) + at(3, i)) : at(1, i);
         const float w  = e2e ? at(2, i) - at(0, i) : at(2, i);
@@ -546,7 +553,7 @@ cv::Mat YOLOdetector::DecodeSeg(const cv::Mat& pred, const cv::Mat& protos, cons
     if(e2e)
         for(size_t j = 0; j < boxes.size(); j++) keep.push_back(static_cast<int>(j));
     else if(!boxes.empty())
-        cv::dnn::NMSBoxes(nmsBoxes, scores, cfg.yoloConf, cfg.yoloNmsIou, keep);
+        cv::dnn::NMSBoxes(nmsBoxes, scores, mfConf, cfg.yoloNmsIou, keep);
 
     mnLastDetections = 0;
     mvLastBoxes.clear();

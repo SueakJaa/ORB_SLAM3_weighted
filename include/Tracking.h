@@ -164,6 +164,11 @@ public:
     int mSensor;
 
     YOLOdetector* mpYOLO;
+    // Stage 2 (DSLAM_OBJ): second detector for movable objects, its last confidence map and counters
+    YOLOdetector* mpObj = nullptr;
+    cv::Mat mObjConf;
+    long mnObjFrame = 0, mnObjRuns = 0, mnObjRunsWithDet = 0, mnObjFramesWithPts = 0;
+    double mdObjMsTotal = 0.0, mdObjPtsTotal = 0.0;
     // Current Frame
     Frame mCurrentFrame;
     Frame mLastFrame;

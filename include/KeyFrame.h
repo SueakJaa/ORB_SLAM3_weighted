@@ -389,6 +389,8 @@ public:
     bool IsDynamic(const size_t i) const { return i < mvbDynamic.size() && mvbDynamic[i]; }
     std::vector<bool> mvbDynamicMap;   // copied from Frame::mvbDynamicMap (DSLAM_MAP_FILTER)
     std::vector<float> mvfDynEvid;     // copied from Frame::mvfDynEvid (DSLAM_WEIGHT)
+    std::vector<bool> mvbObj;          // copied from Frame::mvbObj (DSLAM_OBJ)
+    bool IsObj(const size_t i) const { return i < mvbObj.size() && mvbObj[i]; }
     float DynEvid(const size_t i) const { return i < mvfDynEvid.size() ? mvfDynEvid[i] : 0.0f; }
     bool IsDynamicMap(const size_t i) const { return i < mvbDynamicMap.size() && mvbDynamicMap[i]; }
     // DSLAM_MAP_FILTER=2: set by Tracking when the keyframe is created; the filter applies only if true.

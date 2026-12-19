@@ -8,7 +8,9 @@
 class YOLOdetector
 {
 public:
-    YOLOdetector();
+    YOLOdetector();   // the main detector: DSLAM_YOLO_MODEL / DSLAM_YOLO_TRT / DSLAM_YOLO_CONF
+    // a second detector with its own model, engine and threshold (Stage 2: DSLAM_OBJ, movable objects)
+    YOLOdetector(const std::string& modelPath, const std::string& trtPath, float conf);
 
     bool LoadModel(const std::string &modelPath);
 
@@ -23,6 +25,8 @@ public:
     bool  mbTrt = false;                            // TensorRT engine used for the network (DSLAM_YOLO_TRT)
     TrtEngine mTrt;
 private:
+    std::string mTrtPath;   // TensorRT engine for this detector (empty = OpenCV DNN)
+    float mfConf = 0.4f;    // score threshold for this detector
     cv::dnn::Net net;   // the model
     std::vector<std::string> mvOutNames;   // outputs requested per frame (only the decoded one if the model has it)
     // fast pre-processing (no resize needed, e.g. 640x480 frames): blob kept between frames, grey padding written

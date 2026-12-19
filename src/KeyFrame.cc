@@ -66,6 +66,7 @@ KeyFrame::KeyFrame(Frame &F, Map *pMap, KeyFrameDatabase *pKFDB):
     mvbDynamic = F.mvbDynamic;
     mvbDynamicMap = F.mvbDynamicMap;
     mvfDynEvid = F.mvfDynEvid;
+    mvbObj = F.mvbObj;
 
     mGrid.resize(mnGridCols);
     if(F.Nleft != -1)  mGridRight.resize(mnGridCols);

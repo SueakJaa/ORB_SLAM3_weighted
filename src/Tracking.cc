@@ -60,6 +60,8 @@ Tracking::Tracking(System *pSys, ORBVocabulary* pVoc, FrameDrawer *pFrameDrawer,
     mbUseGeometry = dcfg.UseGeometry();  // geo, proposed (applied in Optimizer::PoseOptimization)
     mbUseDynamic  = dcfg.UseYOLO();      // semantic weights only exist when YOLO runs
     mpYOLO = mbUseYOLO ? new YOLOdetector() : nullptr;
+    if(dcfg.objMode)
+        mpObj = new YOLOdetector(dcfg.objModel, dcfg.objTrt, dcfg.objConf);
     mdYoloTimeTotal = 0.0;
     mnYoloFrames = 0;
     mnYoloFramesWithDet = 0;
@@ -1551,6 +1553,17 @@ Sophus::SE3f Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, co
             return m;
         });
 
+    // DSLAM_OBJ: the object detector runs every objEvery frames, beside ORB extraction (and the person detector)
+    std::future<void> objFuture;
+    float objMs = 0.0f;
+    const bool objRun = mpObj && (mnObjFrame++ % DynamicConfig::Get().objEvery) == 0;
+    if(objRun)
+        objFuture = std::async(std::launch::async, [this, &imRGB, &objMs]() {
+            const auto t0 = std::chrono::steady_clock::now();
+            mpObj->Infer(imRGB);
+            objMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        });
+
     mImGray = imRGB;
     cv::Mat imDepth = imD;
 
@@ -1623,6 +1636,27 @@ Sophus::SE3f Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, co
         {
             std::cerr << "[Tracking] YOLO returned empty mask" << std::endl;
         }
+    }
+
+    // ===== DSLAM_OBJ: movable-object mask (kept from the last run between runs) =====
+    if(mpObj)
+    {
+        if(objRun)
+        {
+            objFuture.get();
+            mnObjRuns++;
+            mdObjMsTotal += objMs;
+            if(mpObj->mnLastDetections > 0) mnObjRunsWithDet++;
+            mObjConf = mpObj->mConfidenceMap.clone();
+            const int d = DynamicConfig::Get().objDilate;
+            if(d > 0 && !mObjConf.empty())
+                cv::dilate(mObjConf, mObjConf, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2 * d + 1, 2 * d + 1)));
+        }
+        mCurrentFrame.ComputeObjFlags(mObjConf);
+        int n = 0;
+        for(int i = 0; i < mCurrentFrame.N; i++) if(mCurrentFrame.IsObj(i)) n++;
+        if(n > 0) mnObjFramesWithPts++;
+        mdObjPtsTotal += n;
     }
 
     // ===== DSLAM_DEPTH_TRIG (Item B): moving region from depth, no YOLO =====
@@ -2548,7 +2582,8 @@ void Tracking::StereoInitialization()
             for(int i=0; i<mCurrentFrame.N;i++)
             {
                 float z = mCurrentFrame.mvDepth[i];
-                if(z>0 && bMapFilter && mCurrentFrame.IsDynamicMap(i))
+                if(z>0 && ((bMapFilter && mCurrentFrame.IsDynamicMap(i)) ||
+                           (DynamicConfig::Get().objMode && mCurrentFrame.IsObj(i))))
                 {
                     nSkippedDyn++;      // DSLAM_MAP_FILTER: no initial map points on people
                     continue;
@@ -3373,7 +3408,14 @@ bool Tracking::TrackLocalMap()
             if(bCounts && (!bOut || (dc.ignE5b && mbKfRuleActive && (!dc.kfSemantic || mCurrentFrame.IsDynamic(i)))))
                 mnMatchesInliersKF++;
 
-            // DSLAM_DIAG statistics
+            // DSLAM_DIAG statistics (DSLAM_OBJ: object points are outliers by construction, so they are left out
+            // of the switch's inside/outside outlier shares unless they are also inside a person box)
+            if(dc.objMode && mCurrentFrame.IsObj(i) && !mCurrentFrame.IsDynamic(i))
+            {
+                if(bOut && mSensor==System::STEREO)
+                    mCurrentFrame.mvpMapPoints[i] = static_cast<MapPoint*>(NULL);
+                continue;
+            }
             mDiag.matched++;
             if(bOut)
             {
@@ -3754,6 +3796,9 @@ void Tracking::CreateNewKeyFrame()
                     mDiag.mpFiltered++;
                     continue;
                 }
+                // DSLAM_OBJ: no new map points on movable objects
+                if(DynamicConfig::Get().objMode && mCurrentFrame.IsObj(i) && !mCurrentFrame.mvpMapPoints[i])
+                    continue;
                 vDepthIdx.push_back(make_pair(z,i));
             }
         }
@@ -4697,6 +4742,11 @@ void Tracking::PrintDynamicStats()
                   << " mean_yolo_time=" << mdYoloTimeTotal / mnYoloFrames << " s"
                   << " frames_with_detections=" << mnYoloFramesWithDet
                   << " (" << 100.0 * mnYoloFramesWithDet / mnYoloFrames << " %)";
+    if(mpObj)
+        std::cout << " obj_runs=" << mnObjRuns << " obj_runs_with_det=" << mnObjRunsWithDet
+                  << " obj_mean_ms=" << (mnObjRuns ? mdObjMsTotal / mnObjRuns : 0.0)
+                  << " obj_frames_with_pts=" << mnObjFramesWithPts
+                  << " obj_mean_pts=" << (mnObjFrame ? mdObjPtsTotal / mnObjFrame : 0.0);
     if(c.kfSwitch && mnSwFrames > 0)
         std::cout << " switch_on_frames=" << mnSwActive
                   << " (" << 100.0 * mnSwActive / mnSwFrames << " %)";

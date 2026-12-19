@@ -503,6 +503,9 @@ void LocalMapping::CreateNewMapPoints()
                 mnTriFiltered++;
                 continue;
             }
+            // DSLAM_OBJ: nor on movable objects
+            if(DynamicConfig::Get().objMode && (mpCurrentKeyFrame->IsObj(idx1) || pKF2->IsObj(idx2)))
+                continue;
 
             const cv::KeyPoint &kp1 = (mpCurrentKeyFrame -> NLeft == -1) ? mpCurrentKeyFrame->mvKeysUn[idx1]
                                                                          : (idx1 < mpCurrentKeyFrame -> NLeft) ? mpCurrentKeyFrame -> mvKeys[idx1]

@@ -246,6 +246,10 @@ public:
     std::vector<float> mvfDynEvid;
     float DynEvid(const size_t i) const { return i < mvfDynEvid.size() ? mvfDynEvid[i] : 0.0f; }
     bool IsDynamicMap(const size_t i) const { return i < mvbDynamicMap.size() && mvbDynamicMap[i]; }
+    // Stage 2 (DSLAM_OBJ): keypoint lies on a movable object found by the second detector; empty if off
+    std::vector<bool> mvbObj;
+    bool IsObj(const size_t i) const { return i < mvbObj.size() && mvbObj[i]; }
+    void ComputeObjFlags(const cv::Mat& objConf);   // objConf > 0 on the object's pixels
     // DSLAM_DEPTH_TRIG_TRACK: keypoints on a moving region found by the depth trigger; matching skips them
     std::vector<bool> mvbIgnoreTrack;
     bool IsIgnoredTrack(const size_t i) const { return i < mvbIgnoreTrack.size() && mvbIgnoreTrack[i]; }

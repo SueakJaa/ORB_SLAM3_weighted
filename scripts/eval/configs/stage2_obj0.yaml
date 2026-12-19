@@ -1,0 +1,48 @@
+# Stage 2, step 0 (19 Dec): can removing box points help at all on the Bonn box sequences?
+# Every method fails there (ORB-SLAM3 and the old method: 10/10 failures on moving_obstructing_box2,
+# placing_obstructing_box, removing_obstructing_box), and a person detector never sees the box. If the failure
+# comes from bad points ON the box, removing them should help; if it comes from the box hiding most of the view,
+# it will not, and a persistence belief cannot fix it either.
+# OBJ_HARD = the old method GEOK2Z_MF_PAR_TRT unchanged (YOLOv5n for people, switch, cap, map filter) + a second
+# detector, YOLOE-26S-seg with the single class "box", every frame; keypoints in a box mask (grown by 5 px) are not
+# used for the pose and never become map points. The person pipeline and switch statistics are not changed.
+# Development data only: the three box sequences + crowd3 and synchronous2 (no boxes: false detections must not
+# hurt). 10 runs. Compared with GEOK2Z_MF_PAR_TRT from stage1_bonn_dev.
+# Rule (fixed before the run):
+#   helps   -> median ATE significantly lower (Holm, 5 sequences) on at least 2 of the 3 box sequences, and not
+#              significantly worse on crowd3 or synchronous2: build the persistence beliefs (step 1)
+#   no help -> the box sequences fail for another reason (occlusion): ate_over_time.py shows when; change direction
+name: stage2_obj0
+bonn_gt: bonn_tm
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: OBJ_HARD
+variants:
+  OBJ_HARD: {DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10,
+             DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150,
+             DSLAM_KF_SWITCH_GEO_MINCONF: 2,
+             DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1,
+             DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine,
+             DSLAM_OBJ: 1, DSLAM_OBJ_MODEL: /home/shirt/yoloe_models/box/yoloe-26s-seg.onnx,
+             DSLAM_OBJ_TRT: /home/shirt/yoloe_models/box/yoloe-26s-seg_fp32.engine,
+             DSLAM_OBJ_CONF: 0.4, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5}
+sequences:
+  - bonn_moving_obstructing_box2
+  - bonn_placing_obstructing_box
+  - bonn_removing_obstructing_box
+  - bonn_crowd3
+  - bonn_synchronous2
