@@ -4,8 +4,13 @@
 # comes from bad points ON the box, removing them should help; if it comes from the box hiding most of the view,
 # it will not, and a persistence belief cannot fix it either.
 # OBJ_HARD = the old method GEOK2Z_MF_PAR_TRT unchanged (YOLOv5n for people, switch, cap, map filter) + a second
-# detector, YOLOE-26S-seg with the single class "box", every frame; keypoints in a box mask (grown by 5 px) are not
-# used for the pose and never become map points. The person pipeline and switch statistics are not changed.
+# detector, YOLOE-26S-seg with the single class "large cardboard box" (word_check.py: "box" found nothing; this
+# prompt finds the carried box at score ~0.22-0.24 when part of the room is visible, but also the STATIC cardboard
+# in the room at 0.11-0.24, and nothing when the box fills the whole view), threshold 0.15, every frame. Keypoints
+# in a box mask (grown by 5 px) are not used for the pose and never become map points. So this removes every
+# cardboard point, moving or not: an upper bound for "remove box points". The person pipeline is unchanged.
+# Expected weak point: frames where the box fills the view have no static points left at all (pure occlusion);
+# ate_over_time.py shows whether the error jumps there.
 # Development data only: the three box sequences + crowd3 and synchronous2 (no boxes: false detections must not
 # hurt). 10 runs. Compared with GEOK2Z_MF_PAR_TRT from stage1_bonn_dev.
 # Rule (fixed before the run):
@@ -39,7 +44,7 @@ variants:
              DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine,
              DSLAM_OBJ: 1, DSLAM_OBJ_MODEL: /home/shirt/yoloe_models/box/yoloe-26s-seg.onnx,
              DSLAM_OBJ_TRT: /home/shirt/yoloe_models/box/yoloe-26s-seg_fp32.engine,
-             DSLAM_OBJ_CONF: 0.4, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5}
+             DSLAM_OBJ_CONF: 0.15, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5}
 sequences:
   - bonn_moving_obstructing_box2
   - bonn_placing_obstructing_box
