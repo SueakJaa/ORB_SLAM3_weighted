@@ -25,7 +25,19 @@ from evaluate import n_images  # noqa: E402
 import tum_metrics as tm  # noqa: E402
 
 
-def filled(gt_path, traj, kind, max_diff):
+def last_image_time(seq_path):
+    """Time stamp of the last RGB-D frame given to SLAM (association file), or None."""
+    p = os.path.join(seq_path, "association_new.txt")
+    if not os.path.exists(p):
+        return None
+    last = None
+    for l in open(p):
+        if l.strip() and l[0] != "#":
+            last = float(l.split()[0])
+    return last
+
+
+def filled(gt_path, traj, kind, max_diff, t_end=None):
     tg, pg, qg = tm.load_tum(gt_path)
     pg, qg = tm.gt_transform(pg, qg, kind)
     te, pe, qe = tm.load_tum(traj)[:3]
@@ -34,7 +46,9 @@ def filled(gt_path, traj, kind, max_diff):
         return None
     R, t, _ = tm.umeyama(pe[ie], pg[ig], False)
     tracked = float(np.sqrt(np.mean(np.sum(((R @ pe[ie].T).T + t - pg[ig]) ** 2, axis=1))))
-    m = tg >= te[0] - max_diff
+    m = tg >= te[0] - max_diff          # from the first estimate ...
+    if t_end is not None:
+        m &= tg <= t_end + max_diff     # ... to the last frame given to SLAM (ground truth may run longer)
     k = np.searchsorted(te, tg[m] + max_diff, side="right") - 1
     k = np.clip(k, 0, len(te) - 1)
     err = (R @ pe[k].T).T + t - pg[m]
@@ -71,12 +85,13 @@ def main():
     for s in cfg["sequences"]:
         gt = os.path.join(seq_dir(cfg, s), "groundtruth.txt")
         n_img = n_images(cfg, s)
+        t_end = last_image_time(seq_dir(cfg, s))
         vals = {}
         for exp, v in sources:
             res = []
             for rd in run_dirs(dict(cfg, name=exp), s, v, cfg["runs"]):
                 tr = os.path.join(rd, "traj.txt")
-                r = filled(gt, tr, gt_kind(cfg, s), cfg["max_time_diff_s"]) if os.path.exists(tr) else None
+                r = filled(gt, tr, gt_kind(cfg, s), cfg["max_time_diff_s"], t_end) if os.path.exists(tr) else None
                 if r:
                     res.append(r)
             vals[v] = res
