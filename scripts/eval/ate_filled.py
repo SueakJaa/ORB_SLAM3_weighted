@@ -4,7 +4,8 @@
 ATE (evaluate.py) scores only frames with a pose estimate, so a method that gives NO pose for a hard part looks
 better than one that gives a rough pose there. ATE-filled scores every ground-truth frame from the first
 estimate to the end: a frame without a pose gets the last pose the system had (what a robot would use), after the
-same SE(3) alignment as ATE (fitted on the frames that do have a pose).
+same SE(3) alignment as ATE (fitted on the frames that do have a pose). Scored once per image frame (from
+the first estimate to the last image), so all variants are scored on the same frames.
 
 Usage (from ~/ORB_SLAM3):
     python3 scripts/eval/ate_filled.py scripts/eval/configs/stage2_occ.yaml \
@@ -25,33 +26,36 @@ from evaluate import n_images  # noqa: E402
 import tum_metrics as tm  # noqa: E402
 
 
-def last_image_time(seq_path):
-    """Time stamp of the last RGB-D frame given to SLAM (association file), or None."""
+def image_times(seq_path):
+    """Time stamps of the RGB-D frames given to SLAM (association file), or None."""
     p = os.path.join(seq_path, "association_new.txt")
     if not os.path.exists(p):
         return None
-    last = None
-    for l in open(p):
-        if l.strip() and l[0] != "#":
-            last = float(l.split()[0])
-    return last
+    return np.array([float(l.split()[0]) for l in open(p) if l.strip() and l[0] != "#"])
 
 
-def filled(gt_path, traj, kind, max_diff, t_end=None):
+def filled(gt_path, traj, kind, max_diff, t_img=None):
+    """(ATE on tracked frames, ATE-filled, number of poses). ATE-filled is scored once per IMAGE frame from the
+    first estimate to the last image (frames whose time has a ground-truth pose): the estimate at that frame,
+    or the last earlier estimate if the system gave none."""
     tg, pg, qg = tm.load_tum(gt_path)
     pg, qg = tm.gt_transform(pg, qg, kind)
     te, pe, qe = tm.load_tum(traj)[:3]
+    o = np.argsort(te, kind="stable")
+    te, pe = te[o], pe[o]
     ig, ie = tm.associate(tg, te, max_diff)
     if len(ig) < 10:
         return None
     R, t, _ = tm.umeyama(pe[ie], pg[ig], False)
     tracked = float(np.sqrt(np.mean(np.sum(((R @ pe[ie].T).T + t - pg[ig]) ** 2, axis=1))))
-    m = tg >= te[0] - max_diff          # from the first estimate ...
-    if t_end is not None:
-        m &= tg <= t_end + max_diff     # ... to the last frame given to SLAM (ground truth may run longer)
-    k = np.searchsorted(te, tg[m] + max_diff, side="right") - 1
-    k = np.clip(k, 0, len(te) - 1)
-    err = (R @ pe[k].T).T + t - pg[m]
+    if t_img is None:
+        t_img = te
+    ti = t_img[t_img >= te[0] - 1e-6]
+    gi, ii = tm.associate(tg, ti, max_diff)
+    if len(gi) == 0:
+        return None
+    k = np.clip(np.searchsorted(te, ti[ii] + 1e-6, side="right") - 1, 0, len(te) - 1)
+    err = (R @ pe[k].T).T + t - pg[gi]
     return tracked, float(np.sqrt(np.mean(np.sum(err ** 2, axis=1)))), len(te)
 
 
@@ -85,13 +89,13 @@ def main():
     for s in cfg["sequences"]:
         gt = os.path.join(seq_dir(cfg, s), "groundtruth.txt")
         n_img = n_images(cfg, s)
-        t_end = last_image_time(seq_dir(cfg, s))
+        t_img = image_times(seq_dir(cfg, s))
         vals = {}
         for exp, v in sources:
             res = []
             for rd in run_dirs(dict(cfg, name=exp), s, v, cfg["runs"]):
                 tr = os.path.join(rd, "traj.txt")
-                r = filled(gt, tr, gt_kind(cfg, s), cfg["max_time_diff_s"], t_end) if os.path.exists(tr) else None
+                r = filled(gt, tr, gt_kind(cfg, s), cfg["max_time_diff_s"], t_img) if os.path.exists(tr) else None
                 if r:
                     res.append(r)
             vals[v] = res
