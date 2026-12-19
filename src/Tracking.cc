@@ -1671,7 +1671,13 @@ Sophus::SE3f Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, co
                 mnObjStaticFrames++;
                 mCurrentFrame.mvbObj.assign(mCurrentFrame.N, false);   // static: its points count again
             }
-            mvbLastObjRaw = raw;
+            ObjSnap sn;
+            sn.kps = mCurrentFrame.mvKeysUn; sn.desc = mCurrentFrame.mDescriptors.clone();
+            sn.depth = mCurrentFrame.mvDepth; sn.obj = raw;
+            sn.dyn.resize(mCurrentFrame.N);
+            for(int i = 0; i < mCurrentFrame.N; i++) sn.dyn[i] = mCurrentFrame.IsDynamic(i);
+            mObjHist.push_back(std::move(sn));
+            while((int)mObjHist.size() > DynamicConfig::Get().objStaticGap) mObjHist.pop_front();
         }
         int n = 0;
         for(int i = 0; i < mCurrentFrame.N; i++) if(mCurrentFrame.IsObj(i)) n++;
@@ -2564,19 +2570,25 @@ void Tracking::Track()
 // 0 (too few matches, or no room visible: undecided).
 int Tracking::ObjectStaticTest()
 {
-    const Frame &L = mLastFrame;
-    Frame &C = mCurrentFrame;
-    if(L.N == 0 || C.N == 0 || L.mDescriptors.empty() || (int)mvbLastObjRaw.size() != L.N)
+    // compare with the frame DSLAM_OBJ_STATIC_GAP frames back (oldest kept snapshot)
+    const int gap = DynamicConfig::Get().objStaticGap;
+    if((int)mObjHist.size() < gap)
         return 0;
+    const ObjSnap &L = mObjHist.front();
+    Frame &C = mCurrentFrame;
+    const int LN = static_cast<int>(L.kps.size());
+    if(LN == 0 || C.N == 0 || L.desc.empty())
+        return 0;
+    const int W = gap > 1 ? 2 : 1;                  // search window in grid cells (camera moves more over a gap)
     auto back = [](const cv::KeyPoint &kp, float z) {
         return Eigen::Vector3f((kp.pt.x - Frame::cx) * z * Frame::invfx, (kp.pt.y - Frame::cy) * z * Frame::invfy, z);
     };
     // grid of the last frame's keypoints with depth
     const int G = 40;
     std::map<std::pair<int,int>, std::vector<int>> grid;
-    for(int j = 0; j < L.N; j++)
-        if(L.mvDepth[j] > 0.1f && L.mvDepth[j] < 6.0f)
-            grid[{(int)(L.mvKeysUn[j].pt.x / G), (int)(L.mvKeysUn[j].pt.y / G)}].push_back(j);
+    for(int j = 0; j < LN; j++)
+        if(L.depth[j] > 0.1f && L.depth[j] < 6.0f)
+            grid[{(int)(L.kps[j].pt.x / G), (int)(L.kps[j].pt.y / G)}].push_back(j);
     std::vector<Eigen::Vector3f> bgP, bgC, obP, obC;
     for(int i = 0; i < C.N; i++)
     {
@@ -2589,30 +2601,30 @@ int Tracking::ObjectStaticTest()
         const cv::KeyPoint &kp = C.mvKeysUn[i];
         const int gx = (int)(kp.pt.x / G), gy = (int)(kp.pt.y / G);
         int best = 256, second = 256, bj = -1;
-        for(int dx = -1; dx <= 1; dx++)
-            for(int dy = -1; dy <= 1; dy++)
+        for(int dx = -W; dx <= W; dx++)
+            for(int dy = -W; dy <= W; dy++)
             {
                 auto it = grid.find({gx + dx, gy + dy});
                 if(it == grid.end()) continue;
                 for(int j : it->second)
                 {
-                    if(std::abs(L.mvKeysUn[j].octave - kp.octave) > 1) continue;
-                    const int d = ORBmatcher::DescriptorDistance(C.mDescriptors.row(i), L.mDescriptors.row(j));
+                    if(std::abs(L.kps[j].octave - kp.octave) > 1) continue;
+                    const int d = ORBmatcher::DescriptorDistance(C.mDescriptors.row(i), L.desc.row(j));
                     if(d < best) { second = best; best = d; bj = j; }
                     else if(d < second) second = d;
                 }
             }
         if(bj < 0 || best > 50 || best > 0.8f * second)
             continue;
-        const bool lastObj = mvbLastObjRaw[bj];
+        const bool lastObj = L.obj[bj];
         if(obj && lastObj)
         {
-            obP.push_back(back(L.mvKeysUn[bj], L.mvDepth[bj]));
+            obP.push_back(back(L.kps[bj], L.depth[bj]));
             obC.push_back(back(kp, z));
         }
-        else if(!obj && !lastObj && !L.IsDynamic(bj))
+        else if(!obj && !lastObj && !L.dyn[bj])
         {
-            bgP.push_back(back(L.mvKeysUn[bj], L.mvDepth[bj]));
+            bgP.push_back(back(L.kps[bj], L.depth[bj]));
             bgC.push_back(back(kp, z));
         }
     }

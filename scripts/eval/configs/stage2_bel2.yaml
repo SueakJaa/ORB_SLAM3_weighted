@@ -1,0 +1,54 @@
+# Stage 2, step 1b (19 Dec): the static test with a longer look-back, checked on MORE box sequences.
+# stage2_bel / OBJ_BEL failed its rule (placing not better than OBJ_OCC). Two findings:
+#  * the test compared each frame with the LAST frame; a carried box moves only 1-2 cm per frame at 30 Hz, below the
+#    3 cm depth-noise limit, so it looked static while carried (moving_obstructing_box2: 326 "static" frames), and
+#    its points pulled the pose (moving_box2 0.257 m vs OBJ_OCC 0.139 m; placing fine until ~15 s, then 0.2-0.4 m,
+#    when the box is being put down)
+#  * removing_obstructing_box improved significantly (0.275 m vs old method 0.349 m, 96 % of frames tracked)
+# OBJ_BEL2 = OBJ_BEL with DSLAM_OBJ_STATIC_GAP=10: compare with the frame 10 frames (~0.33 s) back, so a carried box
+# has moved 15-20 cm and is clearly moving, a standing box has not. Search window widened accordingly.
+# Overfitting check: after 6 iterations on the same 3 box sequences, six more Bonn box sequences that are in NEITHER
+# the development NOR the test set are added (moving_nonobstructing_box2, placing_nonobstructing_box 1-3,
+# removing_nonobstructing_box 1-2). They were not looked at before this rule was written.
+# GEOK2Z_MF_PAR_TRT (old method) is run on the six new ones; its five development runs are copied from
+# stage1_bonn_dev. 10 runs. 170 new runs.
+# MAIN METRIC: ATE-filled (ate_filled.py). Rule (fixed before the run), Mann-Whitney, Holm over all 11 sequences:
+#   passes if OBJ_BEL2 is significantly better than the old method on at least 2 of the 3 development box sequences
+#   AND not significantly worse than the old method on any of the 11.
+#   passes -> Stage 2 method = old method + object detector + occlusion handling + static belief; then TUM check
+#             (no regression on the 12 TUM sequences) and run time, before the one-time Bonn test run
+#   fails  -> report what each part did; no more tuning on these sequences
+name: stage2_bel2
+bonn_gt: bonn_tm
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: OBJ_BEL2
+variants:
+  OBJ_BEL2: {DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10, DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150, DSLAM_KF_SWITCH_GEO_MINCONF: 2, DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1, DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine, DSLAM_OBJ: 1, DSLAM_OBJ_MODEL: /home/shirt/yoloe_models/box/yoloe-26s-seg.onnx, DSLAM_OBJ_TRT: /home/shirt/yoloe_models/box/yoloe-26s-seg_fp32.engine, DSLAM_OBJ_CONF: 0.15, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5, DSLAM_OBJ_INIT_MIN: 500, DSLAM_OBJ_BLOCK: 0.5, DSLAM_OBJ_STATIC: 1, DSLAM_OBJ_STATIC_GAP: 10}
+  GEOK2Z_MF_PAR_TRT: {DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10, DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150, DSLAM_KF_SWITCH_GEO_MINCONF: 2, DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1, DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine}
+sequences:
+  - bonn_moving_obstructing_box2
+  - bonn_placing_obstructing_box
+  - bonn_removing_obstructing_box
+  - bonn_crowd3
+  - bonn_synchronous2
+  - bonn_moving_nonobstructing_box2
+  - bonn_placing_nonobstructing_box
+  - bonn_placing_nonobstructing_box2
+  - bonn_placing_nonobstructing_box3
+  - bonn_removing_nonobstructing_box
+  - bonn_removing_nonobstructing_box2
