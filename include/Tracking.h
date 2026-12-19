@@ -171,6 +171,12 @@ public:
     double mdObjMsTotal = 0.0, mdObjPtsTotal = 0.0;
     double mdObjLastBlockedT = -1.0;                 // time stamp of the last blocked frame (DSLAM_OBJ_BLOCK)
     long mnObjBlockedFrames = 0, mnObjLostHeld = 0, mnObjInitRefused = 0;
+    // DSLAM_OBJ_STATIC: region-level persistence belief (log-odds that the object region is static)
+    float mfObjStaticL = 0.0f;
+    bool mbObjStatic = false;
+    std::vector<bool> mvbLastObjRaw;               // last frame's object flags before any release
+    long mnObjTestFrames = 0, mnObjStaticFrames = 0;
+    int ObjectStaticTest();                        // +1 static evidence, -1 moving, 0 undecided
     // Current Frame
     Frame mCurrentFrame;
     Frame mLastFrame;

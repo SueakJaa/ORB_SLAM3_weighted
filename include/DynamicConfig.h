@@ -201,6 +201,10 @@ struct DynamicConfig
     float       objBlock   = 0.0f;      // DSLAM_OBJ_BLOCK: a frame is "blocked" when this share of its keypoints is
                                         //   on objects (0 = off). While lost, the 3 s before a new map is started
                                         //   count from the last blocked frame, so the old map can be found again
+    int         objStatic  = 0;         // DSLAM_OBJ_STATIC: 1 = persistence belief for the object region: an
+                                        //   object whose points stay where the room's motion puts them for
+                                        //   ~0.5 s counts as static, and its points are used again (pose, map,
+                                        //   not "blocked"); any motion makes it dynamic again at once
     int         depthTrigGap = 10;      // DSLAM_DEPTH_TRIG_GAP: frames back (1/3 s at 30 Hz)
     float       depthTrigArea = 3.0f;   // DSLAM_DEPTH_TRIG_AREA: largest region, % of valid pixels
     float       depthTrigFocus = 0.5f;  // DSLAM_DEPTH_TRIG_FOCUS: largest region / all disagreeing pixels
@@ -362,6 +366,7 @@ private:
         if(const char* s = std::getenv("DSLAM_OBJ_DILATE"))  c.objDilate = std::max(0, std::atoi(s));
         if(const char* s = std::getenv("DSLAM_OBJ_INIT_MIN")) c.objInitMin = std::max(0, std::atoi(s));
         if(const char* s = std::getenv("DSLAM_OBJ_BLOCK"))    c.objBlock   = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_OBJ_STATIC"))   c.objStatic  = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP"))         c.weightCap        = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_ON"))      c.weightCapOn      = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_HOLD"))    c.weightCapHold    = std::atoi(s);
@@ -414,7 +419,7 @@ private:
                   << ", cap " << c.weightCap << ", cap_on " << c.weightCapOn << ", cap_hold " << c.weightCapHold << ")"
                   << " obj=" << c.objMode << "(model " << (c.objModel.empty() ? "-" : c.objModel) << ", trt "
                   << (c.objTrt.empty() ? "-" : c.objTrt) << ", conf " << c.objConf << ", every " << c.objEvery
-                  << ", dilate " << c.objDilate << ", init_min " << c.objInitMin << ", block " << c.objBlock << ")"
+                  << ", dilate " << c.objDilate << ", init_min " << c.objInitMin << ", block " << c.objBlock << ", static " << c.objStatic << ")"
                   << std::endl;
         return c;
     }

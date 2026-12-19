@@ -39,6 +39,7 @@
 #include <cmath>
 #include <algorithm>
 #include <future>
+#include <map>
 
 
 using namespace std;
@@ -1653,6 +1654,25 @@ Sophus::SE3f Tracking::GrabImageRGBD(const cv::Mat &imRGB,const cv::Mat &imD, co
                 cv::dilate(mObjConf, mObjConf, cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(2 * d + 1, 2 * d + 1)));
         }
         mCurrentFrame.ComputeObjFlags(mObjConf);
+        // DSLAM_OBJ_STATIC: persistence belief for the object region, from frame-to-frame 3D motion (no pose needed)
+        if(DynamicConfig::Get().objStatic)
+        {
+            const std::vector<bool> raw = mCurrentFrame.mvbObj;
+            const int ev = ObjectStaticTest();
+            if(ev != 0) mnObjTestFrames++;
+            if(ev > 0) mfObjStaticL = std::min(4.0f, mfObjStaticL + 0.4f);
+            else if(ev < 0) mfObjStaticL = std::max(-4.0f, mfObjStaticL - 1.0f);
+            bool anyObj = false;
+            for(bool b : raw) if(b) { anyObj = true; break; }
+            if(!anyObj) mfObjStaticL = 0.0f;            // nothing detected: forget
+            mbObjStatic = mfObjStaticL >= 2.0f;
+            if(mbObjStatic)
+            {
+                mnObjStaticFrames++;
+                mCurrentFrame.mvbObj.assign(mCurrentFrame.N, false);   // static: its points count again
+            }
+            mvbLastObjRaw = raw;
+        }
         int n = 0;
         for(int i = 0; i < mCurrentFrame.N; i++) if(mCurrentFrame.IsObj(i)) n++;
         if(n > 0) mnObjFramesWithPts++;
@@ -2536,6 +2556,108 @@ void Tracking::Track()
 #endif
 }
 
+
+// DSLAM_OBJ_STATIC: does the object region move with the room? Match keypoints of this frame to the last frame
+// (descriptor, 40 px grid window), back-project both with their depth, fit the room's rigid motion to matches
+// outside objects and people (RANSAC, 3D-3D), then test the object matches against it. No pose is needed, so it
+// also works while tracking is lost. Returns +1 (>= 80 % of >= 15 object matches follow the room), -1 (< 50 %),
+// 0 (too few matches, or no room visible: undecided).
+int Tracking::ObjectStaticTest()
+{
+    const Frame &L = mLastFrame;
+    Frame &C = mCurrentFrame;
+    if(L.N == 0 || C.N == 0 || L.mDescriptors.empty() || (int)mvbLastObjRaw.size() != L.N)
+        return 0;
+    auto back = [](const cv::KeyPoint &kp, float z) {
+        return Eigen::Vector3f((kp.pt.x - Frame::cx) * z * Frame::invfx, (kp.pt.y - Frame::cy) * z * Frame::invfy, z);
+    };
+    // grid of the last frame's keypoints with depth
+    const int G = 40;
+    std::map<std::pair<int,int>, std::vector<int>> grid;
+    for(int j = 0; j < L.N; j++)
+        if(L.mvDepth[j] > 0.1f && L.mvDepth[j] < 6.0f)
+            grid[{(int)(L.mvKeysUn[j].pt.x / G), (int)(L.mvKeysUn[j].pt.y / G)}].push_back(j);
+    std::vector<Eigen::Vector3f> bgP, bgC, obP, obC;
+    for(int i = 0; i < C.N; i++)
+    {
+        const float z = C.mvDepth[i];
+        if(z <= 0.1f || z >= 6.0f)
+            continue;
+        const bool obj = C.IsObj(i);
+        if(!obj && C.IsDynamic(i))
+            continue;
+        const cv::KeyPoint &kp = C.mvKeysUn[i];
+        const int gx = (int)(kp.pt.x / G), gy = (int)(kp.pt.y / G);
+        int best = 256, second = 256, bj = -1;
+        for(int dx = -1; dx <= 1; dx++)
+            for(int dy = -1; dy <= 1; dy++)
+            {
+                auto it = grid.find({gx + dx, gy + dy});
+                if(it == grid.end()) continue;
+                for(int j : it->second)
+                {
+                    if(std::abs(L.mvKeysUn[j].octave - kp.octave) > 1) continue;
+                    const int d = ORBmatcher::DescriptorDistance(C.mDescriptors.row(i), L.mDescriptors.row(j));
+                    if(d < best) { second = best; best = d; bj = j; }
+                    else if(d < second) second = d;
+                }
+            }
+        if(bj < 0 || best > 50 || best > 0.8f * second)
+            continue;
+        const bool lastObj = mvbLastObjRaw[bj];
+        if(obj && lastObj)
+        {
+            obP.push_back(back(L.mvKeysUn[bj], L.mvDepth[bj]));
+            obC.push_back(back(kp, z));
+        }
+        else if(!obj && !lastObj && !L.IsDynamic(bj))
+        {
+            bgP.push_back(back(L.mvKeysUn[bj], L.mvDepth[bj]));
+            bgC.push_back(back(kp, z));
+        }
+    }
+    if(obP.size() < 15 || bgP.size() < 20)
+        return 0;
+    // rigid fit (Umeyama, no scale) of the room's motion, RANSAC on 3-point samples
+    auto fit = [](const std::vector<Eigen::Vector3f> &P, const std::vector<Eigen::Vector3f> &Q,
+                  const std::vector<int> &idx, Eigen::Matrix3f &R, Eigen::Vector3f &t) {
+        Eigen::Vector3f mp = Eigen::Vector3f::Zero(), mq = Eigen::Vector3f::Zero();
+        for(int k : idx) { mp += P[k]; mq += Q[k]; }
+        mp /= idx.size(); mq /= idx.size();
+        Eigen::Matrix3f H = Eigen::Matrix3f::Zero();
+        for(int k : idx) H += (P[k] - mp) * (Q[k] - mq).transpose();
+        Eigen::JacobiSVD<Eigen::Matrix3f> svd(H, Eigen::ComputeFullU | Eigen::ComputeFullV);
+        Eigen::Matrix3f D = Eigen::Matrix3f::Identity();
+        if((svd.matrixV() * svd.matrixU().transpose()).determinant() < 0) D(2, 2) = -1;
+        R = svd.matrixV() * D * svd.matrixU().transpose();
+        t = mq - R * mp;
+    };
+    auto thr = [](const Eigen::Vector3f &q) { return 0.03f + 0.01f * q.z() * q.z(); };
+    const int nb = bgP.size();
+    Eigen::Matrix3f R, bR = Eigen::Matrix3f::Identity();
+    Eigen::Vector3f t, bt = Eigen::Vector3f::Zero();
+    std::vector<int> bestIn;
+    unsigned int seed = static_cast<unsigned int>(C.mnId) * 2654435761u + 1u;
+    auto rnd = [&seed](int n) { seed = seed * 1103515245u + 12345u; return (int)((seed >> 8) % (unsigned)n); };
+    for(int it = 0; it < 60; it++)
+    {
+        std::vector<int> s3 = {rnd(nb), rnd(nb), rnd(nb)};
+        if(s3[0] == s3[1] || s3[0] == s3[2] || s3[1] == s3[2]) continue;
+        fit(bgP, bgC, s3, R, t);
+        std::vector<int> in;
+        for(int k = 0; k < nb; k++)
+            if((R * bgP[k] + t - bgC[k]).norm() < thr(bgC[k])) in.push_back(k);
+        if(in.size() > bestIn.size()) { bestIn = in; bR = R; bt = t; }
+    }
+    if((int)bestIn.size() < 15 || bestIn.size() < 0.5 * nb)
+        return 0;                                   // the room's motion is not clear
+    fit(bgP, bgC, bestIn, bR, bt);
+    int st = 0;
+    for(size_t k = 0; k < obP.size(); k++)
+        if((bR * obP[k] + bt - obC[k]).norm() < thr(obC[k])) st++;
+    const float share = static_cast<float>(st) / obP.size();
+    return share >= 0.8f ? 1 : (share < 0.5f ? -1 : 0);
+}
 
 void Tracking::StereoInitialization()
 {
@@ -4776,7 +4898,8 @@ void Tracking::PrintDynamicStats()
                   << " obj_frames_with_pts=" << mnObjFramesWithPts
                   << " obj_mean_pts=" << (mnObjFrame ? mdObjPtsTotal / mnObjFrame : 0.0)
                   << " obj_blocked_frames=" << mnObjBlockedFrames << " obj_lost_held=" << mnObjLostHeld
-                  << " obj_init_refused=" << mnObjInitRefused;
+                  << " obj_init_refused=" << mnObjInitRefused
+                  << " obj_test_frames=" << mnObjTestFrames << " obj_static_frames=" << mnObjStaticFrames;
     if(c.kfSwitch && mnSwFrames > 0)
         std::cout << " switch_on_frames=" << mnSwActive
                   << " (" << 100.0 * mnSwActive / mnSwFrames << " %)";
