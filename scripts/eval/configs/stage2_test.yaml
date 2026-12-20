@@ -1,0 +1,40 @@
+# Stage 2 FINAL (20 Dec): the one-time run on the Bonn TEST set. Nothing is decided or changed after this.
+# OBJ_CONT is frozen (stage2_cont). stage2_tum failed its rule (worse than the old method on fr1/room and
+# sitting_halfsphere: small false box detections are never confirmed static, so their points stay excluded), so,
+# as that rule said, OBJ_CONT is reported as a mode for scenes with large movable objects, and the old method
+# GEOK2Z_MF_PAR_TRT stays the default. The old method's test runs exist (bonn_baseline, 5 runs) and are copied;
+# OBJ_CONT is run with the same protocol (5 runs, same 10 sequences). 50 new runs.
+# Reported (fixed before the run): ATE-filled per sequence, OBJ_CONT vs old method, Mann-Whitney, Holm over 10;
+# the two box sequences (moving_obstructing_box, moving_nonobstructing_box) are where the mode is meant to help.
+name: stage2_test
+bonn_gt: bonn_tm
+runs: 5
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: OBJ_CONT
+variants:
+  OBJ_CONT: {DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10, DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150, DSLAM_KF_SWITCH_GEO_MINCONF: 2, DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1, DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine, DSLAM_OBJ: 1, DSLAM_OBJ_MODEL: /home/shirt/yoloe_models/box/yoloe-26s-seg.onnx, DSLAM_OBJ_TRT: /home/shirt/yoloe_models/box/yoloe-26s-seg_fp32.engine, DSLAM_OBJ_CONF: 0.15, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5, DSLAM_OBJ_INIT_MIN: 500, DSLAM_OBJ_BLOCK: 0.5, DSLAM_OBJ_STATIC: 1, DSLAM_OBJ_STATIC_GAP: 10, DSLAM_OBJ_WAIT_MAX: 5, DSLAM_OBJ_CONTINUE: 1}
+sequences:
+  - bonn_balloon
+  - bonn_balloon2
+  - bonn_crowd
+  - bonn_crowd2
+  - bonn_person_tracking
+  - bonn_person_tracking2
+  - bonn_moving_nonobstructing_box
+  - bonn_moving_obstructing_box
+  - bonn_synchronous
+  - bonn_static
