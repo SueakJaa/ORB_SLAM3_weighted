@@ -1,0 +1,43 @@
+# Stage 2 final check 1 (20 Dec): OBJ_CONT on the 12 TUM sequences. OBJ_CONT is FROZEN as the Stage 2 method
+# (stage2_cont passed its rule: better than the old method on moving_obstructing_box2 and removing_obstructing_box,
+# never worse on 11 Bonn sequences). Change A (one belief per object) was planned next but is NOT built: B already
+# passed, and more rounds on the same sequences would add overfitting risk. A goes to future work.
+# TUM has cardboard and boxes too, so the box detector can fire here; this checks that it does no harm.
+# Also gives the run time (the [Timing] lines include the second detector, which runs beside ORB extraction).
+# Rule (fixed before the run): ATE-filled, Mann-Whitney, Holm over 12: not significantly worse than the old method
+# GEOK2Z_MF_PAR_TRT (thesis_z) on any TUM sequence.
+#   passes -> run time reported, then the one-time Bonn test run (old method vs OBJ_CONT, 10 sequences)
+#   fails  -> report where the detector hurts; the box detector would then be limited to scenes with large boxes
+name: stage2_tum
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: OBJ_CONT
+variants:
+  OBJ_CONT: {DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10, DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150, DSLAM_KF_SWITCH_GEO_MINCONF: 2, DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1, DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine, DSLAM_OBJ: 1, DSLAM_OBJ_MODEL: /home/shirt/yoloe_models/box/yoloe-26s-seg.onnx, DSLAM_OBJ_TRT: /home/shirt/yoloe_models/box/yoloe-26s-seg_fp32.engine, DSLAM_OBJ_CONF: 0.15, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5, DSLAM_OBJ_INIT_MIN: 500, DSLAM_OBJ_BLOCK: 0.5, DSLAM_OBJ_STATIC: 1, DSLAM_OBJ_STATIC_GAP: 10, DSLAM_OBJ_WAIT_MAX: 5, DSLAM_OBJ_CONTINUE: 1}
+sequences:
+  - freiburg3_walking_xyz
+  - freiburg3_walking_static
+  - freiburg3_walking_halfsphere
+  - freiburg3_walking_rpy
+  - freiburg3_sitting_xyz
+  - freiburg3_sitting_static
+  - freiburg3_sitting_halfsphere
+  - freiburg2_desk_with_person
+  - freiburg1_room
+  - freiburg1_desk
+  - freiburg1_desk2
+  - freiburg1_360
