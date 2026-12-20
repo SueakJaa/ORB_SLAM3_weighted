@@ -1,0 +1,47 @@
+# Stage 2, change B (20 Dec): do not wait forever for a hidden map; restart where the camera was.
+# stage2_bel2 / OBJ_BEL2 failed its rule (better than the old method on 1 of 3 development box sequences; never
+# worse on 11; placing_nonobstructing_box 0.106 -> 0.025 m). placing_obstructing_box stays at ~50 % tracked: the box
+# is put down in front of the camera and hides the room, so the old map can never be found again, but the static
+# belief flickers, each undecided frame counts as "blocked" and restarts the 3 s wait (418 frames held, one map).
+# OBJ_CONT = OBJ_BEL2 + DSLAM_OBJ_WAIT_MAX=5 (wait for the old map at most 5 s in total; ORB-SLAM3's own wait is 3 s)
+#          + DSLAM_OBJ_CONTINUE=1 (the new map begins at the last tracked camera pose, not at the origin, so the
+#            trajectory continues in the same coordinates; ORB-SLAM3 can still merge it with the old map later)
+# Same 11 Bonn sequences (5 development + 6 extra box sequences, all seen now; the Bonn test set is untouched).
+# The old method's runs are taken from stage2_bel2. 110 new runs.
+# MAIN METRIC: ATE-filled. Rule (fixed before the run, same as stage2_bel2), Mann-Whitney, Holm over 11:
+#   passes if OBJ_CONT is significantly better than the old method on at least 2 of the 3 development box sequences
+#   AND not significantly worse than the old method on any of the 11.
+# Plan: change A (one belief per object instance) follows; after A the Stage 2 method is frozen whatever the result.
+name: stage2_cont
+bonn_gt: bonn_tm
+runs: 10
+orbslam_root: ~/ORB_SLAM3
+data_root: ~/datasets
+results_root: results
+fail_threshold_m: 0.1
+
+common_env:
+  DSLAM_MODE: baseline
+  DSLAM_CHI2_GATE: raw
+  DSLAM_LABELS: opt
+  DSLAM_KERNEL: huber
+  DSLAM_IGNORE: ""
+  DSLAM_KF_SEMANTIC: 0
+  DSLAM_DIAG: 0
+  DSLAM_KF_CAP_BYPASS: 0
+
+baseline: OBJ_CONT
+variants:
+  OBJ_CONT: {DSLAM_KF_SWITCH: 1, DSLAM_KF_MIN_GAP: 10, DSLAM_KF_SWITCH_GEO: 0.3, DSLAM_KF_SWITCH_GEO_Z: 3.09, DSLAM_KF_SWITCH_GEO_KEEP: 150, DSLAM_KF_SWITCH_GEO_MINCONF: 2, DSLAM_MAP_FILTER: 2, DSLAM_MAP_FILTER_DEPTH: 0.5, DSLAM_MAP_FILTER_SITES: 3, DSLAM_MAP_FILTER_INIT: -1, DSLAM_YOLO_PARALLEL: 1, DSLAM_YOLO_TRT: /home/shirt/yolov5_models/yolov5n_fp32.engine, DSLAM_OBJ: 1, DSLAM_OBJ_MODEL: /home/shirt/yoloe_models/box/yoloe-26s-seg.onnx, DSLAM_OBJ_TRT: /home/shirt/yoloe_models/box/yoloe-26s-seg_fp32.engine, DSLAM_OBJ_CONF: 0.15, DSLAM_OBJ_EVERY: 1, DSLAM_OBJ_DILATE: 5, DSLAM_OBJ_INIT_MIN: 500, DSLAM_OBJ_BLOCK: 0.5, DSLAM_OBJ_STATIC: 1, DSLAM_OBJ_STATIC_GAP: 10, DSLAM_OBJ_WAIT_MAX: 5, DSLAM_OBJ_CONTINUE: 1}
+sequences:
+  - bonn_moving_obstructing_box2
+  - bonn_placing_obstructing_box
+  - bonn_removing_obstructing_box
+  - bonn_crowd3
+  - bonn_synchronous2
+  - bonn_moving_nonobstructing_box2
+  - bonn_placing_nonobstructing_box
+  - bonn_placing_nonobstructing_box2
+  - bonn_placing_nonobstructing_box3
+  - bonn_removing_nonobstructing_box
+  - bonn_removing_nonobstructing_box2

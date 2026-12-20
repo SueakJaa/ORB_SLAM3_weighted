@@ -178,6 +178,9 @@ public:
         std::vector<cv::KeyPoint> kps; cv::Mat desc; std::vector<float> depth;
         std::vector<bool> obj, dyn;
     };
+    Sophus::SE3f mTcwLastGood;                     // DSLAM_OBJ_CONTINUE: last pose tracked with state OK
+    bool mbHaveLastGood = false;
+    long mnObjContinued = 0, mnObjWaitCapped = 0;
     std::deque<ObjSnap> mObjHist;                  // the last DSLAM_OBJ_STATIC_GAP frames, oldest first
     long mnObjTestFrames = 0, mnObjStaticFrames = 0;
     int ObjectStaticTest();                        // +1 static evidence, -1 moving, 0 undecided

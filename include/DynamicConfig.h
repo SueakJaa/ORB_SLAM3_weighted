@@ -201,6 +201,11 @@ struct DynamicConfig
     float       objBlock   = 0.0f;      // DSLAM_OBJ_BLOCK: a frame is "blocked" when this share of its keypoints is
                                         //   on objects (0 = off). While lost, the 3 s before a new map is started
                                         //   count from the last blocked frame, so the old map can be found again
+    float       objWaitMax = 0.0f;      // DSLAM_OBJ_WAIT_MAX: while lost, wait for the old map at most this many
+                                        //   seconds in total, blocked or not (0 = no limit)
+    int         objContinue = 0;        // DSLAM_OBJ_CONTINUE: 1 = a map started after tracking was lost begins at
+                                        //   the last tracked camera pose, not at the origin, so the trajectory
+                                        //   continues in the same coordinates (error = motion during the gap)
     int         objStaticGap = 1;       // DSLAM_OBJ_STATIC_GAP: compare with the frame this many frames back
                                         //   (1 = last frame; a carried box moves only 1-2 cm per frame at 30 Hz,
                                         //   below depth noise, so a longer gap is needed to see slow motion)
@@ -371,6 +376,8 @@ private:
         if(const char* s = std::getenv("DSLAM_OBJ_BLOCK"))    c.objBlock   = std::stof(s);
         if(const char* s = std::getenv("DSLAM_OBJ_STATIC"))   c.objStatic  = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_OBJ_STATIC_GAP")) c.objStaticGap = std::max(1, std::atoi(s));
+        if(const char* s = std::getenv("DSLAM_OBJ_WAIT_MAX"))   c.objWaitMax   = std::stof(s);
+        if(const char* s = std::getenv("DSLAM_OBJ_CONTINUE"))   c.objContinue  = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP"))         c.weightCap        = std::atoi(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_ON"))      c.weightCapOn      = std::stof(s);
         if(const char* s = std::getenv("DSLAM_WEIGHT_CAP_HOLD"))    c.weightCapHold    = std::atoi(s);
@@ -423,7 +430,8 @@ private:
                   << ", cap " << c.weightCap << ", cap_on " << c.weightCapOn << ", cap_hold " << c.weightCapHold << ")"
                   << " obj=" << c.objMode << "(model " << (c.objModel.empty() ? "-" : c.objModel) << ", trt "
                   << (c.objTrt.empty() ? "-" : c.objTrt) << ", conf " << c.objConf << ", every " << c.objEvery
-                  << ", dilate " << c.objDilate << ", init_min " << c.objInitMin << ", block " << c.objBlock << ", static " << c.objStatic << ", gap " << c.objStaticGap << ")"
+                  << ", dilate " << c.objDilate << ", init_min " << c.objInitMin << ", block " << c.objBlock << ", static " << c.objStatic << ", gap " << c.objStaticGap << ", wait_max " << c.objWaitMax
+                  << ", continue " << c.objContinue << ")"
                   << std::endl;
         return c;
     }

@@ -2217,6 +2217,13 @@ void Tracking::Track()
                             if(!bOK && mCurrentFrame.mTimeStamp-mTimeStampLost>3.0f)
                                 mnObjLostHeld++;
                         }
+                        // DSLAM_OBJ_WAIT_MAX: but never longer than this in total
+                        const float wmax = DynamicConfig::Get().objWaitMax;
+                        if(wmax > 0.0f && tRef > mTimeStampLost && mCurrentFrame.mTimeStamp-mTimeStampLost>wmax)
+                        {
+                            tRef = mTimeStampLost;
+                            if(!bOK) mnObjWaitCapped++;
+                        }
                         if(mCurrentFrame.mTimeStamp-tRef>3.0f && !bOK)
                         {
                             mState = LOST;
@@ -2528,6 +2535,11 @@ void Tracking::Track()
 
 
 
+    if(mState==OK && mCurrentFrame.isSet())
+    {
+        mTcwLastGood = mCurrentFrame.GetPose();     // DSLAM_OBJ_CONTINUE
+        mbHaveLastGood = true;
+    }
     if(mState==OK || mState==RECENTLY_LOST)
     {
         // Store frame pose information to retrieve the complete camera trajectory afterwards.
@@ -2717,6 +2729,12 @@ void Tracking::StereoInitialization()
             Eigen::Vector3f Vwb0;
             Vwb0.setZero();
             mCurrentFrame.SetImuPoseVelocity(Rwb0, twb0, Vwb0);
+        }
+        else if(DynamicConfig::Get().objContinue && mbHaveLastGood)
+        {
+            // DSLAM_OBJ_CONTINUE: a map started after a loss begins where the camera was last tracked
+            mCurrentFrame.SetPose(mTcwLastGood);
+            mnObjContinued++;
         }
         else
             mCurrentFrame.SetPose(Sophus::SE3f());
@@ -4911,7 +4929,8 @@ void Tracking::PrintDynamicStats()
                   << " obj_mean_pts=" << (mnObjFrame ? mdObjPtsTotal / mnObjFrame : 0.0)
                   << " obj_blocked_frames=" << mnObjBlockedFrames << " obj_lost_held=" << mnObjLostHeld
                   << " obj_init_refused=" << mnObjInitRefused
-                  << " obj_test_frames=" << mnObjTestFrames << " obj_static_frames=" << mnObjStaticFrames;
+                  << " obj_test_frames=" << mnObjTestFrames << " obj_static_frames=" << mnObjStaticFrames
+                  << " obj_wait_capped=" << mnObjWaitCapped << " obj_continued=" << mnObjContinued;
     if(c.kfSwitch && mnSwFrames > 0)
         std::cout << " switch_on_frames=" << mnSwActive
                   << " (" << 100.0 * mnSwActive / mnSwFrames << " %)";
